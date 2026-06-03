@@ -4,6 +4,7 @@ import { IContext, IResponse } from "../../../types";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { FaCamera, FaCheckCircle, FaExclamationCircle } from "react-icons/fa";
+import { Camera, Star } from "lucide-react";
 
 const ImagePicker: React.FC = () => {
   const picInput = useRef<HTMLInputElement | null>(null);
@@ -69,8 +70,16 @@ const ImagePicker: React.FC = () => {
 
         {/* Header */}
         <div className="flex flex-col items-center space-y-6 animate-fade-in">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white drop-shadow-lg">Upload Profile Picture 📸</h1>
-          <p className="text-gray-300 text-center max-w-md">Personalize your profile with a new photo 🌟</p>
+          <div className="flex flex-col items-center gap-3">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white drop-shadow-lg flex items-center gap-3">
+              <Camera className="w-8 h-8" />
+              Upload Profile Picture
+            </h1>
+            <p className="text-gray-300 text-center max-w-md flex items-center gap-2">
+              <Star className="w-5 h-5" />
+              Personalize your profile with a new photo
+            </p>
+          </div>
           <div className="flex items-center gap-3">
             <span className="text-sm font-medium text-gray-200">Dark Mode</span>
             <button

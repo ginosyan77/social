@@ -8,7 +8,7 @@ import { useState } from "react";
 export const Login = () => {
   const {register,handleSubmit,formState:{errors}} = useForm<AuthUser>()
   const navigate = useNavigate()
-  const [err,setErr] = useState("")
+  const [err, setErr] = useState("")
   const handleLogin:SubmitHandler<AuthUser> = (data) => {
     
      Axios.post("/login",data)

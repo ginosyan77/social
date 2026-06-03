@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useState } from "react";
 import { FaLock, FaUnlock, FaCheckCircle, FaExclamationCircle } from "react-icons/fa";
 import { IResponse } from "../../../types";
+import { Settings, Star } from "lucide-react";
 
 interface PrivacyFormData {
   privacy: boolean;
@@ -58,8 +59,16 @@ const AccountPrivacy: React.FC = () => {
 
         {/* Header */}
         <div className="flex flex-col items-center space-y-6 animate-fade-in">
-          <h1 className="text-2xl sm:text-4xl font-extrabold text-white drop-shadow-lg">Privacy Settings ⚙️</h1>
-          <p className="text-gray-300 text-center max-w-md">Control who sees your account 🌟</p>
+          <div className="flex flex-col items-center gap-3">
+            <h1 className="text-2xl sm:text-4xl font-extrabold text-white drop-shadow-lg flex items-center gap-3">
+              <Settings className="w-8 h-8" />
+              Privacy Settings
+            </h1>
+            <p className="text-gray-300 text-center max-w-md flex items-center gap-2">
+              <Star className="w-5 h-5" />
+              Control who sees your account
+            </p>
+          </div>
           <div className="flex items-center gap-3">
             <span className="text-sm font-medium text-gray-200">Dark Mode</span>
             <button

@@ -15,7 +15,7 @@ export const Signup = () => {
        Axios
          .post("/signup",data)
          .then(() => {
-           navigate("/login")
+           navigate("/profile")
          }) 
          .catch((err) => {
              if(axios.isAxiosError(err)) {

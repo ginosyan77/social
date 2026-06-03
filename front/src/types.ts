@@ -61,13 +61,19 @@ export interface IRequest {
 }
 
 export interface Post {
-  postId: number
+  postId?: number
   createdAt: string | number | Date
   id: number
   picture: string
-  title:string
-  likes:[]
-  comments:IComment[]
+  title: string
+  likes?: any[]
+  comments?: IComment[]
+  author?: IUser
+  isLiked?: boolean
+  isReposted?: boolean
+  repostsCount?: number
+  hashtags?: string[]
+  userId?: number
 }
 export type AuthUser = Pick<IUser, 'login' | 'password'>
 

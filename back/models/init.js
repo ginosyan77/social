@@ -40,7 +40,7 @@ db.exec(`
         content TEXT,
         postId INTEGER,
         userId INTEGER,
-        FOREIGN KEY(postId) REFERENCES posts(id) ON DELETE CASCADE
+        FOREIGN KEY(postId) REFERENCES posts(id) ON DELETE CASCADE,
         FOREIGN KEY(userId) REFERENCES users(id) ON DELETE CASCADE
     )
 `)
@@ -83,4 +83,67 @@ db.exec(`
         FOREIGN KEY(blocked) REFERENCES users(id) ON DELETE CASCADE
     )
 `)
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS notifications(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        userId INTEGER,
+        fromUserId INTEGER,
+        type TEXT,
+        postId INTEGER,
+        read INTEGER DEFAULT 0,
+        createdAt INTEGER DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+        FOREIGN KEY(userId) REFERENCES users(id) ON DELETE CASCADE
+        FOREIGN KEY(fromUserId) REFERENCES users(id) ON DELETE CASCADE
+        FOREIGN KEY(postId) REFERENCES posts(id) ON DELETE CASCADE
+    )
+`)
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS reposts(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        userId INTEGER,
+        postId INTEGER,
+        createdAt INTEGER DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+        FOREIGN KEY(userId) REFERENCES users(id) ON DELETE CASCADE
+        FOREIGN KEY(postId) REFERENCES posts(id) ON DELETE CASCADE
+    )
+`)
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS reports(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reporterId INTEGER,
+        reportedUserId INTEGER,
+        reason TEXT,
+        createdAt INTEGER DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+        FOREIGN KEY(reporterId) REFERENCES users(id) ON DELETE CASCADE
+        FOREIGN KEY(reportedUserId) REFERENCES users(id) ON DELETE CASCADE
+    )
+`)
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS stories(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        userId INTEGER,
+        picture TEXT,
+        createdAt INTEGER DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+        expiresAt INTEGER DEFAULT (CAST(strftime('%s', 'now', '+1 day') AS INTEGER)),
+        FOREIGN KEY(userId) REFERENCES users(id) ON DELETE CASCADE
+    )
+`)
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS messages(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        senderId INTEGER,
+        receiverId INTEGER,
+        content TEXT,
+        read INTEGER DEFAULT 0,
+        createdAt INTEGER DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+        FOREIGN KEY(senderId) REFERENCES users(id) ON DELETE CASCADE
+        FOREIGN KEY(receiverId) REFERENCES users(id) ON DELETE CASCADE
+    )
+`)
+
 export default db

@@ -4,7 +4,7 @@ import { Axios } from "../../lib/api";
 import { Post } from "../../types";
 import { useForm } from "react-hook-form";
 import { Image } from "../../lib/helpers/image";
-import { Heart, MessageCircle } from "lucide-react";
+import { Heart, MessageCircle, Sparkles, Rocket } from "lucide-react";
 
 export const Comment = () => {
   const { id } = useParams();
@@ -67,18 +67,20 @@ export const Comment = () => {
 
   return (
     <div className="min-h-screen bg-gray-900 flex items-center justify-center p-6 sm:p-10 relative overflow-hidden">
-      {/* Background blobs */}
-      <div className="absolute top-0 left-0 w-80 h-80 bg-purple-700 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob"></div>
-      <div className="absolute bottom-0 right-0 w-80 h-80 bg-pink-700 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob animation-delay-2000"></div>
+      {/* Background blobs - Dark Theme */}
+      <div className="absolute top-0 left-0 w-80 h-80 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse"></div>
+      <div className="absolute bottom-0 right-0 w-80 h-80 bg-gradient-to-br from-pink-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
 
       {post ? (
         <form
           onSubmit={handleSubmit(handleComment)}
-          className="relative w-full max-w-xl p-6 sm:p-10 rounded-3xl border border-white/20 bg-gray-800/70 backdrop-blur-3xl shadow-2xl shadow-purple-900/50 z-10 transition-all duration-500 hover:shadow-purple-900/80"
+          className="relative w-full max-w-xl p-6 sm:p-10 rounded-3xl border border-gray-700/50 bg-gray-800/90 backdrop-blur-xl shadow-2xl shadow-gray-900/50 z-10 transition-all duration-500 hover:shadow-purple-500/30"
         >
           {/* Title */}
-          <h2 className="text-center text-3xl sm:text-4xl font-extrabold mb-8 bg-gradient-to-r from-purple-400 via-pink-300 to-indigo-300 bg-clip-text text-transparent tracking-tight [text-shadow:_0_0_10px_rgba(255,255,255,0.4)]">
-            {/* ✨ Interstellar Post Hub ✨ */}
+          <h2 className="text-center text-3xl sm:text-4xl font-extrabold mb-8 bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent tracking-tight flex items-center justify-center gap-3">
+            <Sparkles className="w-8 h-8 text-purple-400" />
+            Post Details
+            <Sparkles className="w-8 h-8 text-purple-400" />
           </h2>
 
           {/* Image */}
@@ -130,11 +132,11 @@ export const Comment = () => {
               type="text"
               placeholder="Add a comment..."
               {...register("comment", { required: true })}
-              className="flex-1 px-5 py-3 rounded-xl border border-white/20 bg-gray-700/80 text-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-purple-500/50 transition-all duration-300"
+              className="flex-1 px-5 py-3 rounded-xl border border-gray-600/50 bg-gray-700/80 text-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-purple-500/50 transition-all duration-300"
             />
             <button
               type="submit"
-              className="px-5 py-3 rounded-xl font-semibold text-white bg-gradient-to-r from-purple-500 to-indigo-600 shadow-md shadow-purple-700/50 hover:from-purple-600 hover:to-indigo-700 transition-all duration-300 transform hover:scale-[1.03] active:scale-[0.98]"
+              className="px-5 py-3 rounded-xl font-semibold text-white bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 shadow-lg shadow-purple-500/50 hover:shadow-purple-500/70 transition-all duration-300 transform hover:scale-[1.03] active:scale-[0.98]"
             >
               Post
             </button>
@@ -142,12 +144,12 @@ export const Comment = () => {
 
           {/* Comment list */}
           {visibleComment && (
-            <div className="mt-8 space-y-4 bg-gray-700/40 rounded-xl p-4 border border-white/10">
+            <div className="mt-8 space-y-4 bg-gray-700/40 rounded-xl p-4 border border-gray-600/30">
               {post.comments && post.comments.length > 0 ? (
                 post.comments.map((comment, index) => (
                   <div
                     key={index}
-                    className="p-3 bg-gray-800/60 rounded-lg border border-white/10 hover:border-purple-500/40 transition-all duration-300"
+                    className="p-3 bg-gray-800/80 rounded-lg border border-gray-600/30 hover:border-purple-500/50 transition-all duration-300 hover:shadow-lg hover:shadow-purple-500/20"
                   >
                     <div className="flex items-start gap-3">
                       {comment && (
@@ -171,9 +173,10 @@ export const Comment = () => {
                   </div>
                 ))
               ) : (
-                <p className="text-gray-400 text-center italic">
-                  🚀 No comments yet — be the first to leave one!
-                </p>
+                <div className="flex flex-col items-center gap-2 text-gray-400 text-center italic">
+                  <Rocket className="w-8 h-8" />
+                  <p>No comments yet — be the first to leave one!</p>
+                </div>
               )}
             </div>
           )}

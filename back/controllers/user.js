@@ -8,6 +8,8 @@ import requestModel from '../models/request.js'
 import { loadUser } from '../lib/helpers.js'
 import likesModel from '../models/likes.js'
 import blockModel from '../models/block.js'
+import notificationModel from '../models/notification.js'
+import reportModel from '../models/report.js'
 import jwt from 'jsonwebtoken'
 
 //it's better to put into .env as a seperate variable
@@ -34,6 +36,27 @@ class UserController {
                 req.body.password = await bcrypt.hash(req.body.password, 10)
                 const result = userModel.insert(req.body)
                 if (result.changes) {
+                    // Get the newly created user
+                    const newUser = userModel.findOne({ login })
+                    if (newUser) {
+                        // Create JWT token (same as in loginHandler)
+                        const token = jwt.sign(
+                            {
+                                id: newUser.id,
+                                name: newUser.name,
+                                surname: newUser.surname,
+                                isPrivate: newUser.isPrivate,
+                                cover: newUser.cover,
+                                picture: newUser.picture
+                            },
+                            secret,
+                            { expiresIn: '1h' }
+                        );
+
+                        // Set cookie (same as in loginHandler)
+                        res.cookie('token', token, { maxAge: 900000, httpOnly: false, secure: true });
+                        return res.send({ status: 'ok' })
+                    }
                     return res.send({ status: 'ok' })
                 }
             }
@@ -202,6 +225,50 @@ class UserController {
         res.send({ status: 'ok', payload: result })
     }
 
+    searchAll(req, res) {
+        const { text } = req.params
+        const { type } = req.query // 'users', 'posts', 'hashtags', or 'all'
+        
+        const results = {
+            users: [],
+            posts: [],
+            hashtags: []
+        }
+
+        if (!type || type === 'all' || type === 'users') {
+            results.users = userModel.fullText(text).map(e => e.omit('login', 'password'))
+        }
+
+        if (!type || type === 'all' || type === 'posts') {
+            const postModel = require('../models/post.js').default
+            const allPosts = postModel.findAll()
+            results.posts = allPosts.filter(post => 
+                post.title && post.title.toLowerCase().includes(text.toLowerCase())
+            ).slice(0, 20) // Limit to 20 posts
+        }
+
+        if (!type || type === 'all' || type === 'hashtags') {
+            const postModel = require('../models/post.js').default
+            const allPosts = postModel.findAll()
+            const hashtagSet = new Set()
+            
+            allPosts.forEach(post => {
+                if (post.title) {
+                    const hashtags = post.title.match(/#[\w]+/g) || []
+                    hashtags.forEach(tag => {
+                        if (tag.toLowerCase().includes(text.toLowerCase())) {
+                            hashtagSet.add(tag)
+                        }
+                    })
+                }
+            })
+            
+            results.hashtags = Array.from(hashtagSet).slice(0, 10) // Limit to 10 hashtags
+        }
+
+        res.send({ status: 'ok', payload: results })
+    }
+
 
     getAccount(req, res) {
         const { id } = req.params
@@ -314,6 +381,16 @@ class UserController {
         }
 
         followModel.insert({ userId: user, follows: id })
+        
+        // Create notification
+        notificationModel.insert({
+            userId: id,
+            fromUserId: user,
+            type: 'follow',
+            postId: null,
+            read: 0
+        })
+        
         return res.send({ message: 'following' })
 
 
@@ -471,6 +548,38 @@ class UserController {
             return res.send({ status: 'ok', message: 'blocked' })
         }
 
+    }
+
+    report(req, res) {
+        const me = req.user.id
+        const { id } = req.params
+        const { reason } = req.body
+
+        if (me == id) {
+            return res.status(400).send({ status: 'error', message: 'you cannot report yourself' })
+        }
+
+        const existingReport = reportModel.findOne({ reporterId: me, reportedUserId: id })
+        if (existingReport) {
+            return res.send({ status: 'error', message: 'you have already reported this user' })
+        }
+
+        reportModel.insert({
+            reporterId: me,
+            reportedUserId: id,
+            reason: reason || 'No reason provided'
+        })
+
+        return res.send({ status: 'ok', message: 'user reported' })
+    }
+
+    getBlocked(req, res) {
+        const userId = req.user.id
+        const blockedUsers = blockModel.findWhere({ user: userId })
+        const blockedIds = blockedUsers.map(b => b.blocked)
+        const users = blockedIds.map(id => userModel.findOne({ id })?.omit('login', 'password'))
+        
+        return res.send({ status: 'ok', payload: users.filter(u => u) })
     }
 }
 

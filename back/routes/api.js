@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import userController from '../controllers/user.js'
 import postController from '../controllers/post.js'
+import notificationController from '../controllers/notification.js'
+import activityController from '../controllers/activity.js'
+import messageController from '../controllers/message.js'
 import { authMiddleware, privateProfile } from '../lib/middleware.js';
 import multer from 'multer'
 import { nanoid } from 'nanoid';
@@ -354,6 +357,20 @@ router.get('/posts',authMiddleware, postController.getAll)
 
 /**
  * @swagger
+ * /feed:
+ *   get:
+ *     summary: Retrieves news feed with posts from followed users
+ *     description: Returns all posts from users that the authenticated user follows, sorted by date
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IPost[]}</code>
+ */
+router.get('/feed', authMiddleware, postController.getFeed)
+
+/**
+ * @swagger
  * /hashtag/:hash:
  *   get:
  *     summary: Retrieves all the posts including a given hashtag
@@ -392,6 +409,182 @@ router.get('/posts/:id', authMiddleware, privateProfile, postController.getPost)
  */
 router.delete('/posts/:id', authMiddleware, postController.handleDelete)
 
+/**
+ * @swagger
+ * /posts/:id:
+ *   patch:
+ *     summary: Updates a post
+ *     description: Allows the post owner to update the post content
+ *     tags:
+ *       - Resource
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               title:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IPost}</code>
+ */
+router.patch('/posts/:id', authMiddleware, postController.handleUpdate)
+
+/**
+ * @swagger
+ * /posts/repost/:id:
+ *   post:
+ *     summary: Reposts or unreposts a post
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:string}</code>
+ */
+router.post('/posts/repost/:id', authMiddleware, postController.repost)
+
+/**
+ * @swagger
+ * /trending:
+ *   get:
+ *     summary: Gets trending posts and hashtags
+ *     description: Returns top 10 trending posts and hashtags based on engagement
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:{posts:[], hashtags:[]}}</code>
+ */
+router.get('/trending', authMiddleware, postController.getTrending)
+
+/**
+ * @swagger
+ * /stories:
+ *   post:
+ *     summary: Creates a new story
+ *     description: Story expires after 24 hours
+ *     tags:
+ *       - Resource
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               photo:
+ *                 type: File
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IStory}</code>
+ */
+router.post('/stories', authMiddleware, upload.single('photo'), postController.addStory)
+
+/**
+ * @swagger
+ * /stories:
+ *   get:
+ *     summary: Gets all stories from followed users
+ *     description: Returns stories from users you follow, excluding expired ones
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IStory[]}</code>
+ */
+router.get('/stories', authMiddleware, postController.getStories)
+
+/**
+ * @swagger
+ * /messages:
+ *   post:
+ *     summary: Sends a direct message
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               receiverId:
+ *                 type: number
+ *               content:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IMessage}</code>
+ */
+router.post('/messages', authMiddleware, messageController.sendMessage)
+
+/**
+ * @swagger
+ * /messages/conversations:
+ *   get:
+ *     summary: Gets all conversations for the authenticated user
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IConversation[]}</code>
+ */
+router.get('/messages/conversations', authMiddleware, messageController.getConversations)
+
+/**
+ * @swagger
+ * /messages/conversation/:otherUserId:
+ *   get:
+ *     summary: Gets conversation with a specific user
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IMessage[]}</code>
+ */
+router.get('/messages/conversation/:otherUserId', authMiddleware, messageController.getConversation)
+
+/**
+ * @swagger
+ * /messages/read/:otherUserId:
+ *   patch:
+ *     summary: Marks messages from a user as read
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string}</code>
+ */
+router.patch('/messages/read/:otherUserId', authMiddleware, messageController.markAsRead)
+
+/**
+ * @swagger
+ * /activity:
+ *   get:
+ *     summary: Gets activity feed from followed users
+ *     description: Returns activity (likes, comments, follows, reposts) from users you follow
+ *     tags:
+ *       - Resource
+ *     parameters:
+ *       - in: query
+ *         name: type
+ *         schema:
+ *           type: string
+ *           enum: [all, likes, comments, follows, reposts]
+ *         description: Filter activity by type
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IActivity[]}</code>
+ */
+router.get('/activity', authMiddleware, activityController.getActivity)
+
 
 /**
  * @swagger
@@ -409,6 +602,27 @@ router.get('/search/:text',authMiddleware, userController.searchUsers)
 
 /**
  * @swagger
+ * /search-all/:text:
+ *   get:
+ *     summary: Advanced search for users, posts, and hashtags
+ *     description: Search across users, posts, and hashtags with optional type filter
+ *     tags:
+ *       - Resource
+ *     parameters:
+ *       - in: query
+ *         name: type
+ *         schema:
+ *           type: string
+ *           enum: [users, posts, hashtags, all]
+ *         description: Filter search results by type
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:{users:[], posts:[], hashtags:[]}}</code>
+ */
+router.get('/search-all/:text', authMiddleware, userController.searchAll)
+
+/**
+ * @swagger
  * /block/:id:
  *   post:
  *     summary: blocks the user
@@ -420,6 +634,43 @@ router.get('/search/:text',authMiddleware, userController.searchUsers)
  *         description: <code>{status:string, payload:IUser[]}</code>
  */
 router.post('/block/:id',authMiddleware, userController.block)
+
+/**
+ * @swagger
+ * /report/:id:
+ *   post:
+ *     summary: Reports a user
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               reason:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, message:string}</code>
+ */
+router.post('/report/:id', authMiddleware, userController.report)
+
+/**
+ * @swagger
+ * /blocked:
+ *   get:
+ *     summary: Gets list of blocked users
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IUser[]}</code>
+ */
+router.get('/blocked', authMiddleware, userController.getBlocked)
 /**
  * @swagger
  * /account/set:
@@ -554,6 +805,62 @@ router.get('/followers', authMiddleware, userController.getFollowers)
  *       
  */
 router.get('/following', authMiddleware, userController.getFollowings)
+
+/**
+ * @swagger
+ * /notifications:
+ *   get:
+ *     summary: Gets all notifications for the authenticated user
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:INotification[]}</code>
+ */
+router.get('/notifications', authMiddleware, notificationController.getAll)
+
+/**
+ * @swagger
+ * /notifications/read/:id:
+ *   patch:
+ *     summary: Marks a notification as read
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string}</code>
+ */
+router.patch('/notifications/read/:id', authMiddleware, notificationController.markAsRead)
+
+/**
+ * @swagger
+ * /notifications/read-all:
+ *   patch:
+ *     summary: Marks all notifications as read
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string}</code>
+ */
+router.patch('/notifications/read-all', authMiddleware, notificationController.markAllAsRead)
+
+/**
+ * @swagger
+ * /notifications/unread-count:
+ *   get:
+ *     summary: Gets count of unread notifications
+ *     description: 
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:number}</code>
+ */
+router.get('/notifications/unread-count', authMiddleware, notificationController.getUnreadCount)
 
 
 

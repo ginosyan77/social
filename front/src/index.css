@@ -3,3 +3,165 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Централизованная цветовая конфигурация - единая цветовая схема для всего сайта */
+@layer base {
+  :root {
+    /* Основные фоновые цвета */
+    --color-bg-primary: #111827; /* gray-900 */
+    --color-bg-secondary: #1f2937; /* gray-800 */
+    --color-bg-tertiary: #374151; /* gray-700 */
+    
+    /* Градиентные цвета (акценты) */
+    --color-accent-blue: #3b82f6; /* blue-500 */
+    --color-accent-purple: #a855f7; /* purple-500 */
+    --color-accent-pink: #ec4899; /* pink-500 */
+    
+    /* Градиентные цвета (текст) */
+    --color-text-blue: #60a5fa; /* blue-400 */
+    --color-text-purple: #c084fc; /* purple-400 */
+    --color-text-pink: #f472b6; /* pink-400 */
+    
+    /* Граничные цвета */
+    --color-border-primary: rgba(55, 65, 81, 0.5); /* gray-700/50 */
+    --color-border-accent: rgba(168, 85, 247, 0.5); /* purple-500/50 */
+    
+    /* Текстовые цвета */
+    --color-text-primary: #ffffff; /* white */
+    --color-text-secondary: #d1d5db; /* gray-300 */
+    --color-text-tertiary: #9ca3af; /* gray-400 */
+    --color-text-muted: #6b7280; /* gray-500 */
+
+    /* Единая система spacing - Instagram-like */
+    --spacing-xs: 0.5rem;    /* 8px - мелкие элементы */
+    --spacing-sm: 0.75rem;   /* 12px - маленькие отступы */
+    --spacing-md: 1rem;      /* 16px - средние отступы */
+    --spacing-lg: 1.5rem;    /* 24px - большие отступы */
+    --spacing-xl: 2rem;      /* 32px - очень большие отступы */
+    --spacing-2xl: 3rem;     /* 48px - секции */
+    --spacing-3xl: 4rem;     /* 64px - крупные блоки */
+    
+    /* Отступы для страниц */
+    --page-padding-mobile: 1rem;    /* 16px */
+    --page-padding-tablet: 1.5rem;   /* 24px */
+    --page-padding-desktop: 2rem;    /* 32px */
+    
+    /* Вертикальные отступы для страниц */
+    --page-padding-y: 2rem;          /* 32px */
+    --page-padding-y-mobile: 1.5rem; /* 24px */
+    
+    /* Максимальная ширина контента */
+    --content-max-width-narrow: 42rem;  /* 672px - для постов */
+    --content-max-width-medium: 56rem;   /* 896px - для сеток */
+    --content-max-width-wide: 80rem;      /* 1280px - для широких страниц */
+    
+    /* Отступы между элементами */
+    --gap-xs: 0.5rem;   /* 8px */
+    --gap-sm: 0.75rem;  /* 12px */
+    --gap-md: 1rem;     /* 16px */
+    --gap-lg: 1.5rem;   /* 24px */
+    --gap-xl: 2rem;     /* 32px */
+    --gap-2xl: 3rem;    /* 48px */
+    --gap-3xl: 4rem;    /* 64px */
+  }
+}
+
+/* Utility classes для цветовой конфигурации */
+@layer utilities {
+  .bg-primary {
+    background-color: var(--color-bg-primary);
+  }
+  
+  .bg-secondary {
+    background-color: var(--color-bg-secondary);
+  }
+  
+  .bg-tertiary {
+    background-color: var(--color-bg-tertiary);
+  }
+  
+  .gradient-accent {
+    background: linear-gradient(to right, var(--color-accent-blue), var(--color-accent-purple), var(--color-accent-pink));
+  }
+  
+  .gradient-accent-simple {
+    background: linear-gradient(to right, var(--color-accent-blue), var(--color-accent-purple));
+  }
+  
+  .gradient-text {
+    background: linear-gradient(to right, var(--color-text-blue), var(--color-text-purple), var(--color-text-pink));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  
+  .border-primary {
+    border-color: var(--color-border-primary);
+  }
+  
+  .border-accent {
+    border-color: var(--color-border-accent);
+  }
+  
+  .text-primary {
+    color: var(--color-text-primary);
+  }
+  
+  .text-secondary {
+    color: var(--color-text-secondary);
+  }
+  
+  .text-tertiary {
+    color: var(--color-text-tertiary);
+  }
+}
+
+/* Единая система spacing - контейнеры для страниц */
+@layer components {
+  .page-container {
+    padding: var(--page-padding-y-mobile) var(--page-padding-mobile);
+  }
+  
+  @media (min-width: 640px) {
+    .page-container {
+      padding: var(--page-padding-y) var(--page-padding-tablet);
+    }
+  }
+  
+  @media (min-width: 1024px) {
+    .page-container {
+      padding: var(--page-padding-y) var(--page-padding-desktop);
+    }
+  }
+  
+  .content-container {
+    max-width: var(--content-max-width-narrow);
+    margin-left: auto;
+    margin-right: auto;
+  }
+  
+  .content-container-medium {
+    max-width: var(--content-max-width-medium);
+    margin-left: auto;
+    margin-right: auto;
+  }
+  
+  .content-container-wide {
+    max-width: var(--content-max-width-wide);
+    margin-left: auto;
+    margin-right: auto;
+  }
+  
+  /* Spacing utilities */
+  .space-section {
+    margin-bottom: var(--spacing-2xl);
+  }
+  
+  .space-block {
+    margin-bottom: var(--spacing-xl);
+  }
+  
+  .space-element {
+    margin-bottom: var(--spacing-lg);
+  }
+}
+
