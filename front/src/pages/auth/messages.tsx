@@ -188,6 +188,10 @@ export const Messages = () => {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deletingChat, setDeletingChat] = useState(false);
+  /** Right-click menu on one of my messages or on a conversation in the list */
+  const [menu, setMenu] = useState<
+    { x: number; y: number; message: IMessage; chat?: never } | { x: number; y: number; chat: IUser; message?: never } | null
+  >(null);
 
   const activeIdRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -290,8 +294,28 @@ export const Messages = () => {
       });
   };
 
+  // Close the right-click menu on any click, scroll, resize or Escape
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
+
   const deleteMessage = (message: IMessage) => {
-    if (deletingId !== null || !window.confirm("Delete this message? It will be removed for both of you.")) return;
+    setMenu(null);
+    if (deletingId !== null) return;
     const otherId = message.receiverId;
     setDeletingId(message.id);
     setThreadError("");
@@ -312,10 +336,11 @@ export const Messages = () => {
       .finally(() => setDeletingId(null));
   };
 
-  const deleteConversation = () => {
-    if (!activeUser || deletingChat) return;
-    if (!window.confirm(`Delete the whole chat with ${fullName(activeUser)}? It will be removed for both of you.`)) return;
-    const otherId = activeUser.id;
+  /** Deletes the chat and every message in it, for both people. */
+  const deleteConversation = (other: IUser | null = activeUser) => {
+    setMenu(null);
+    if (!other || deletingChat) return;
+    const otherId = other.id;
     setDeletingChat(true);
     setSendError("");
     Axios.delete(`/messages/conversation/${otherId}`)
@@ -402,6 +427,10 @@ export const Messages = () => {
                       <button
                         type="button"
                         onClick={() => setActiveUser(other)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setMenu({ x: e.clientX, y: e.clientY, chat: other });
+                        }}
                         aria-current={selected ? "true" : undefined}
                         className={`list-row w-full text-left ${selected ? "bg-brand-50 hover:bg-brand-50" : ""}`}
                       >
@@ -463,7 +492,7 @@ export const Messages = () => {
                   <button
                     type="button"
                     className="icon-btn ml-auto hover:text-danger"
-                    onClick={deleteConversation}
+                    onClick={() => deleteConversation()}
                     disabled={deletingChat}
                     aria-label={`Delete chat with ${fullName(activeUser)}`}
                     title="Delete chat"
@@ -500,24 +529,17 @@ export const Messages = () => {
                     {messages.map((message) => {
                       const mine = isMine(message);
                       return (
-                        <li
-                          key={message.id}
-                          className={`group flex items-center gap-1 ${mine ? "justify-end" : "justify-start"}`}
-                        >
-                          {mine && (
-                            <button
-                              type="button"
-                              className="icon-btn h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
-                              onClick={() => deleteMessage(message)}
-                              disabled={deletingId !== null}
-                              aria-label="Delete message"
-                              title="Delete message"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            </button>
-                          )}
+                        <li key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                           <div
-                            className={`max-w-[80%] px-3.5 py-2 sm:max-w-[70%] ${
+                            onContextMenu={
+                              mine
+                                ? (e) => {
+                                    e.preventDefault();
+                                    setMenu({ x: e.clientX, y: e.clientY, message });
+                                  }
+                                : undefined
+                            }
+                            className={`max-w-[80%] ${deletingId === message.id ? "opacity-50" : ""} px-3.5 py-2 sm:max-w-[70%] ${
                               mine
                                 ? "rounded-2xl rounded-br-md bg-brand-600 text-on-brand"
                                 : "rounded-2xl rounded-bl-md border border-line bg-surface text-ink"
@@ -587,6 +609,30 @@ export const Messages = () => {
           )}
         </section>
       </div>
+
+      {menu && (
+        <div
+          role="menu"
+          className="fixed z-50 min-w-44 rounded-xl border border-line bg-surface p-1 shadow-pop"
+          style={{
+            top: Math.min(menu.y, window.innerHeight - 56),
+            left: Math.min(menu.x, window.innerWidth - 184),
+          }}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            autoFocus
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-danger hover:bg-danger-soft"
+            onClick={() => (menu.chat ? deleteConversation(menu.chat) : deleteMessage(menu.message))}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            {menu.chat ? "Delete chat" : "Delete message"}
+          </button>
+        </div>
+      )}
 
       {pickerOpen && <NewMessageModal onClose={() => setPickerOpen(false)} onPick={startConversation} />}
     </div>
