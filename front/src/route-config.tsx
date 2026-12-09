@@ -26,6 +26,10 @@ import { Messages } from "./pages/auth/messages";
 export const router = createBrowserRouter([
   {
     path: "",
+    element: <Login />,
+  },
+  {
+    path: "signup",
     element: <Signup />,
   },
   {

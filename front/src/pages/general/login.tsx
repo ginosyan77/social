@@ -44,7 +44,7 @@ export const Login = () => {
       footer={
         <>
           Don't have an account?{" "}
-          <Link to="/" className="link">
+          <Link to="/signup" className="link">
             Sign up
           </Link>
         </>
