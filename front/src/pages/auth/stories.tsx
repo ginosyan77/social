@@ -13,6 +13,8 @@ interface IStory {
   picture: string;
   createdAt: number;
   expiresAt: number;
+  /** Seconds this story stays on screen before the next one opens */
+  duration?: number;
   user?: IUser;
   /** The logged-in user has already opened this story */
   seen?: boolean;
@@ -32,8 +34,16 @@ interface ViewerPosition {
 
 type Viewer = IUser & { viewedAt?: number };
 
-/** How long one story stays on screen before the next one opens */
-const STORY_SECONDS = 6;
+/** Seconds a story stays on screen when its author did not choose a duration */
+const DEFAULT_SECONDS = 6;
+const MIN_SECONDS = 3;
+const MAX_SECONDS = 30;
+const DURATION_PRESETS = [5, 10, 15, 20, 30];
+
+const storySeconds = (story: IStory) => {
+  const value = Number(story.duration);
+  return Number.isFinite(value) && value > 0 ? Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, value)) : DEFAULT_SECONDS;
+};
 
 const errorMessage = (err: unknown, fallback: string): string => {
   if (axios.isAxiosError(err)) {
@@ -52,7 +62,7 @@ const viewerButton =
 const ringClass = (allSeen: boolean) =>
   allSeen
     ? "bg-line-strong"
-    : "bg-[conic-gradient(from_210deg,#f1dfb6,#b8935a,#f1dfb6,#d9bb83,#f1dfb6)]";
+    : "story-ring";
 
 export const Stories = () => {
   const { user } = useOutletContext<IContext>();
@@ -68,6 +78,7 @@ export const Stories = () => {
   const [preview, setPreview] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [duration, setDuration] = useState(10);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isMine = (group: IStoryGroup) => group.user.id === user.id;
@@ -227,6 +238,7 @@ export const Stories = () => {
     if (!file || uploading) return;
     const form = new FormData();
     form.append("photo", file);
+    form.append("duration", String(duration));
 
     setUploading(true);
     setUploadError("");
@@ -518,7 +530,7 @@ export const Stories = () => {
                           key={`${story.id}-${viewer.group}`}
                           className="story-progress block h-full w-full origin-left bg-white"
                           style={{
-                            animationDuration: `${STORY_SECONDS}s`,
+                            animationDuration: `${storySeconds(story)}s`,
                             animationPlayState: paused ? "paused" : "running",
                           }}
                           onAnimationEnd={nextStory}
@@ -538,7 +550,9 @@ export const Stories = () => {
                       <span className="block truncate text-sm font-semibold text-white">
                         {currentIsMine ? "Your story" : fullName(currentGroup.user)}
                       </span>
-                      <span className="block text-xs text-white/70">{timeAgo(currentStory.createdAt)}</span>
+                      <span className="block text-xs text-white/70">
+                        {timeAgo(currentStory.createdAt)} · {storySeconds(currentStory)}s
+                      </span>
                     </span>
                   </Link>
                   <button
@@ -641,8 +655,46 @@ export const Stories = () => {
             <img
               src={preview}
               alt="Selected picture preview"
-              className="mt-5 max-h-[50dvh] w-full rounded-2xl bg-subtle object-contain"
+              className="mt-5 max-h-[42dvh] w-full rounded-2xl bg-subtle object-contain"
             />
+
+            {/* How long the story stays on screen for each viewer */}
+            <div className="mt-5">
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor="story-duration" className="label mb-0">
+                  Show for
+                </label>
+                <span className="font-display text-2xl text-brand-600 tabular-nums">
+                  {duration} <span className="font-sans text-[13px] text-muted">seconds</span>
+                </span>
+              </div>
+              <input
+                id="story-duration"
+                type="range"
+                min={MIN_SECONDS}
+                max={MAX_SECONDS}
+                step={1}
+                value={duration}
+                onChange={(e) => setDuration(Number(e.target.value))}
+                disabled={uploading}
+                className="range mt-3 w-full"
+              />
+              <div className="mt-3 flex flex-wrap gap-2">
+                {DURATION_PRESETS.map((seconds) => (
+                  <button
+                    key={seconds}
+                    type="button"
+                    onClick={() => setDuration(seconds)}
+                    disabled={uploading}
+                    aria-pressed={duration === seconds}
+                    className={`chip h-8 ${duration === seconds ? "chip-brand" : ""}`}
+                  >
+                    {seconds}s
+                  </button>
+                ))}
+              </div>
+              <p className="field-hint">After this time the viewer moves on to the next story.</p>
+            </div>
             {uploadError && (
               <div className="alert alert-error mt-4" role="alert">
                 {uploadError}

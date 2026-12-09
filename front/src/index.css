@@ -58,20 +58,79 @@
   --shadow-gold: 0 1px 0 0 rgb(255 255 255 / 0.35) inset, 0 10px 24px -10px rgb(217 187 131 / 0.45);
 }
 
+/* Values that are not Tailwind colors but still change with the theme */
+:root {
+  --glow: 217 187 131;          /* rgb triplet of the ambient glow */
+  --glow-strength: 1;
+  --gold-gradient: linear-gradient(135deg, #f1dfb6 0%, #d9bb83 45%, #b8935a 100%);
+  --ring-gradient: conic-gradient(from 210deg, #f1dfb6, #b8935a, #f1dfb6, #d9bb83, #f1dfb6);
+  --card-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 120px);
+}
+
+/* ──────────────────────────────────────────────────────────────
+   Light theme, "Ivory & Bronze": warm paper surfaces, espresso
+   text, deep bronze accent. Same tokens, different values, so
+   every component follows automatically. Switched by
+   <html data-theme="light"> (see lib/theme.ts).
+   ────────────────────────────────────────────────────────────── */
+:root[data-theme="light"] {
+  --color-brand-50: #fbf6ea;
+  --color-brand-100: #f5ebd3;
+  --color-brand-200: #e8d6ac;
+  --color-brand-300: #d6bb7f;
+  --color-brand-400: #bd9a56;
+  --color-brand-500: #a37e3b;
+  --color-brand-600: #8a672c;
+  --color-brand-700: #6f5122;
+  --color-brand-800: #553d19;
+  --color-brand-900: #3a2910;
+  --color-on-brand: #fffaf0;
+
+  --color-canvas: #f6f2ea;
+  --color-surface: #fffdf8;
+  --color-raised: #ffffff;
+  --color-subtle: #f0eadd;
+  --color-line: #e6dfd0;
+  --color-line-strong: #d3c9b5;
+  --color-ink: #1c1712;
+  --color-body: #40382e;
+  --color-muted: #7a7062;
+  --color-faint: #a69c8c;
+
+  --color-like: #d93f45;
+  --color-danger: #c2362b;
+  --color-danger-soft: #fdf0ee;
+  --color-success: #177a4c;
+  --color-success-soft: #eaf7f0;
+  --color-warning: #a65b08;
+  --color-warning-soft: #fdf5e3;
+
+  --shadow-card: 0 1px 2px rgb(60 45 20 / 0.05), 0 16px 32px -20px rgb(60 45 20 / 0.18);
+  --shadow-pop: 0 32px 64px -20px rgb(60 45 20 / 0.35), 0 0 0 1px rgb(60 45 20 / 0.05);
+  --shadow-gold: 0 1px 0 0 rgb(255 255 255 / 0.25) inset, 0 10px 22px -10px rgb(138 103 44 / 0.55);
+
+  --glow: 189 154 86;
+  --glow-strength: 1.6;
+  --gold-gradient: linear-gradient(135deg, #b28d4a 0%, #8a672c 55%, #6f5122 100%);
+  --ring-gradient: conic-gradient(from 210deg, #d6bb7f, #8a672c, #d6bb7f, #a37e3b, #d6bb7f);
+  --card-sheen: none;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
 @layer base {
   html {
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    scrollbar-color: var(--color-line-strong) transparent;
-    scrollbar-width: thin;
   }
 
   body {
     /* A faint warm glow in the top corners keeps the black from feeling flat */
     background:
-      radial-gradient(900px 480px at 85% -8%, rgb(217 187 131 / 0.09), transparent 62%),
-      radial-gradient(700px 420px at 12% -12%, rgb(217 187 131 / 0.05), transparent 60%),
+      radial-gradient(900px 480px at 85% -8%, rgb(var(--glow) / calc(0.09 * var(--glow-strength))), transparent 62%),
+      radial-gradient(700px 420px at 12% -12%, rgb(var(--glow) / calc(0.05 * var(--glow-strength))), transparent 60%),
       var(--color-canvas);
     background-attachment: fixed;
     color: var(--color-body);
@@ -100,7 +159,7 @@
   }
 
   ::selection {
-    background-color: rgb(217 187 131 / 0.3);
+    background-color: rgb(var(--glow) / 0.3);
     color: var(--color-ink);
   }
 
@@ -114,8 +173,21 @@
     border-radius: 999px;
     background-clip: content-box;
   }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-faint);
+  }
   ::-webkit-scrollbar-track {
     background: transparent;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+  /* Firefox has no ::-webkit-scrollbar */
+  @supports not selector(::-webkit-scrollbar) {
+    html {
+      scrollbar-color: var(--color-line-strong) transparent;
+      scrollbar-width: thin;
+    }
   }
 
   /* Keep browser autofill from painting inputs white */
@@ -175,7 +247,7 @@
   /* Surfaces */
   .card {
     @apply rounded-[1.25rem] border border-line bg-surface shadow-card;
-    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 120px);
+    background-image: var(--card-sheen);
   }
   .card-pad {
     @apply p-5 sm:p-6;
@@ -199,7 +271,7 @@
   }
   .btn-primary {
     @apply text-on-brand shadow-gold hover:brightness-110 active:brightness-95;
-    background-image: linear-gradient(135deg, #f1dfb6 0%, #d9bb83 45%, #b8935a 100%);
+    background-image: var(--gold-gradient);
   }
   .btn-secondary {
     @apply border border-line-strong bg-raised text-ink hover:border-brand-400 hover:text-brand-700;
@@ -257,7 +329,7 @@
 
   /* Small pieces */
   .avatar {
-    @apply shrink-0 rounded-full bg-subtle object-cover ring-1 ring-white/10;
+    @apply shrink-0 rounded-full bg-subtle object-cover ring-1 ring-ink/10;
   }
   .badge {
     @apply inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-600 px-1.5 text-[11px] leading-none font-bold text-on-brand tabular-nums;
@@ -288,7 +360,7 @@
 
   /* Clickable row inside a card list */
   .list-row {
-    @apply flex items-center gap-3.5 px-5 py-3.5 transition-colors duration-200 hover:bg-white/[0.03] sm:px-6;
+    @apply flex items-center gap-3.5 px-5 py-3.5 transition-colors duration-200 hover:bg-ink/[0.035] sm:px-6;
   }
 
   /* Empty / loading states */
@@ -316,6 +388,65 @@
   /* Thin gold rule used as a decorative separator */
   .gold-rule {
     @apply h-px w-full;
-    background-image: linear-gradient(90deg, transparent, rgb(217 187 131 / 0.55), transparent);
+    background-image: linear-gradient(90deg, transparent, rgb(var(--glow) / 0.55), transparent);
   }
+
+  /* Story ring: gold while there is something new */
+  .story-ring {
+    background-image: var(--ring-gradient);
+  }
+
+  /* Range slider (story duration) */
+  .range {
+    @apply h-1.5 cursor-pointer appearance-none rounded-full bg-line-strong;
+    accent-color: var(--color-brand-600);
+  }
+  .range::-webkit-slider-thumb {
+    @apply h-5 w-5 appearance-none rounded-full border-2 border-surface bg-brand-600 shadow-gold;
+  }
+  .range::-moz-range-thumb {
+    @apply h-5 w-5 rounded-full border-2 border-surface bg-brand-600;
+  }
+
+  /* A scroll area without a visible scrollbar: the edges fade out instead */
+  .scroll-quiet {
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 28px), transparent 100%);
+  }
+  .scroll-quiet::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Story viewer motion */
+  .story-progress {
+    animation: story-progress linear forwards;
+  }
+  .story-viewer-in {
+    animation: fade-in 220ms ease-out both;
+  }
+  .story-image-in {
+    animation: story-image-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .story-seen-in {
+    animation: story-seen-in 500ms 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes story-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes story-image-in {
+  from { opacity: 0; transform: scale(1.04); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes story-seen-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 }

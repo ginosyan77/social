@@ -2,6 +2,8 @@ import prisma from '../lib/prisma.js'
 import { publicUser, toId, nowSeconds, extractHashtags, postInclude, shapePost, shapeComment, visiblePostsWhere, getBlockedIds } from '../lib/helpers.js'
 
 const STORY_LIFETIME_SECONDS = 24 * 60 * 60
+// How long one story stays on screen in the viewer (seconds)
+const STORY_DURATION = { min: 3, max: 30, fallback: 6 }
 const newestFirst = [{ createdAt: 'desc' }, { id: 'desc' }]
 
 const loadPost = async (id, viewerId) => {
@@ -210,10 +212,16 @@ class PostController {
             return res.status(400).send({ status: 'error', message: 'Please choose a picture for the story.' })
         }
 
+        const requested = Math.round(Number(req.body?.duration))
+        const duration = Number.isFinite(requested) && requested > 0
+            ? Math.min(STORY_DURATION.max, Math.max(STORY_DURATION.min, requested))
+            : STORY_DURATION.fallback
+
         const now = nowSeconds()
         const story = await prisma.story.create({
             data: {
                 userId: req.user.id,
+                duration,
                 picture: '/images/' + req.file.filename,
                 createdAt: now,
                 expiresAt: now + STORY_LIFETIME_SECONDS,
@@ -222,7 +230,7 @@ class PostController {
         })
 
         const { author, ...rest } = story
-        return res.send({ status: 'ok', payload: { ...rest, user: author, isExpired: false } })
+        return res.send({ status: 'ok', payload: { ...rest, user: author, isExpired: false, seen: true, viewsCount: 0 } })
     }
 
     async getStories(req, res) {

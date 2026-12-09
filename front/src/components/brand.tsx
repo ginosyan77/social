@@ -39,7 +39,7 @@ export const AuthShell = ({ title, subtitle, children, footer }: AuthShellProps)
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            "radial-gradient(620px 420px at 78% 12%, rgb(217 187 131 / 0.16), transparent 65%), radial-gradient(520px 380px at 8% 92%, rgb(217 187 131 / 0.1), transparent 65%)",
+            "radial-gradient(620px 420px at 78% 12%, rgb(var(--glow) / 0.16), transparent 65%), radial-gradient(520px 380px at 8% 92%, rgb(var(--glow) / 0.1), transparent 65%)",
         }}
         aria-hidden="true"
       />
@@ -54,7 +54,7 @@ export const AuthShell = ({ title, subtitle, children, footer }: AuthShellProps)
             key={item.src}
             src={item.src}
             alt=""
-            className={`absolute rounded-2xl border border-white/10 object-cover shadow-pop ${item.className}`}
+            className={`absolute rounded-2xl border border-ink/10 object-cover shadow-pop ${item.className}`}
           />
         ))}
       </div>
@@ -70,7 +70,10 @@ export const AuthShell = ({ title, subtitle, children, footer }: AuthShellProps)
       </div>
     </aside>
 
-    <main className="flex items-center justify-center px-5 py-12 sm:px-8">
+    <main className="relative flex items-center justify-center px-5 py-12 sm:px-8">
+      <div className="absolute top-5 right-5">
+        <ThemeToggle compact />
+      </div>
       <div className="w-full max-w-sm">
         <div className="mb-10 lg:hidden">
           <BrandMark />

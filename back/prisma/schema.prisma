@@ -198,6 +198,8 @@ model Story {
   picture   String?
   createdAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
   expiresAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM (now() + '1 day'::interval)))::integer"))
+  /// Seconds the story stays on screen in the viewer before the next one opens
+  duration  Int     @default(6)
 
   author User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
   views  StoryView[]
