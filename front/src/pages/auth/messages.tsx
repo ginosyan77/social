@@ -1,269 +1,525 @@
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import axios from "axios";
+import { ArrowLeft, Check, CheckCheck, MessageCircle, Plus, Search, Send, Users, X } from "lucide-react";
 import { Axios } from "../../lib/api";
-import { IResponse, IUser } from "../../types";
-import { Image } from "../../lib/helpers/image";
-import { MessageCircle, Send, Check, CheckCheck, ArrowLeft } from "lucide-react";
+import { IContext, IResponse, IUser } from "../../types";
+import { Avatar, EmptyState, Loader, PageHeader, timeAgo } from "../../components/ui";
 
 interface IMessage {
   id: number;
   senderId: number;
   receiverId: number;
   content: string;
-  read: number;
-  createdAt: number;
+  read: number | boolean;
+  createdAt: number | string;
   sender?: IUser;
   receiver?: IUser;
 }
 
 interface IConversation {
   user: IUser;
-  lastMessage?: IMessage;
+  lastMessage?: IMessage | null;
   unreadCount: number;
 }
 
-export const Messages = () => {
-  const [conversations, setConversations] = useState<IConversation[]>([]);
-  const [selectedConversation, setSelectedConversation] = useState<IConversation | null>(null);
-  const [messages, setMessages] = useState<IMessage[]>([]);
-  const [newMessage, setNewMessage] = useState("");
+const errorMessage = (err: unknown, fallback: string): string => {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { message?: string } | undefined;
+    if (data?.message) return data.message;
+  }
+  return fallback;
+};
+
+const fullName = (user: IUser) => `${user.name ?? ""} ${user.surname ?? ""}`.trim() || "User";
+
+/** createdAt comes as unix seconds; tolerate milliseconds and ISO strings too. */
+const toDate = (value: number | string): Date => {
+  const numeric = Number(value);
+  if (!Number.isNaN(numeric)) return new Date(numeric < 1e12 ? numeric * 1000 : numeric);
+  return new Date(value);
+};
+
+const messageTime = (value: number | string): string => {
+  const date = toDate(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
+};
+
+interface NewMessageModalProps {
+  onClose: () => void;
+  onPick: (user: IUser) => void;
+}
+
+/** Lists the people the user follows so a new conversation can be started. */
+const NewMessageModal = ({ onClose, onPick }: NewMessageModalProps) => {
+  const [people, setPeople] = useState<IUser[]>([]);
   const [loading, setLoading] = useState(true);
-  const myId = Number(localStorage.getItem("myId") || "0");
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
-    fetchConversations();
+    let cancelled = false;
+    Axios.get<IResponse<IUser[]>>("/following")
+      .then((res) => {
+        if (cancelled) return;
+        const payload = res.data.payload;
+        setPeople(Array.isArray(payload) ? payload.filter(Boolean) : []);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(errorMessage(err, "Could not load the people you follow."));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (selectedConversation) {
-      fetchMessages(selectedConversation.user.id);
-      markAsRead(selectedConversation.user.id);
-    }
-  }, [selectedConversation]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
-  const fetchConversations = () => {
-    setLoading(true);
-    Axios.get<IResponse<IConversation[]>>("/messages/conversations")
-      .then((res) => {
-        setConversations(res.data.payload || []);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error("Error fetching conversations:", err);
-        setLoading(false);
-      });
-  };
-
-  const fetchMessages = (otherUserId: number) => {
-    Axios.get<IResponse<IMessage[]>>(`/messages/conversation/${otherUserId}`)
-      .then((res) => {
-        setMessages(res.data.payload || []);
-      })
-      .catch((err) => {
-        console.error("Error fetching messages:", err);
-      });
-  };
-
-  const markAsRead = (otherUserId: number) => {
-    Axios.patch(`/messages/read/${otherUserId}`)
-      .then(() => {
-        fetchConversations();
-      })
-      .catch((err) => console.error("Error marking as read:", err));
-  };
-
-  const sendMessage = () => {
-    if (!newMessage.trim() || !selectedConversation) return;
-
-    Axios.post("/messages", {
-      receiverId: selectedConversation.user.id,
-      content: newMessage,
-    })
-      .then(() => {
-        setNewMessage("");
-        fetchMessages(selectedConversation.user.id);
-        fetchConversations();
-      })
-      .catch((err) => {
-        console.error("Error sending message:", err);
-        alert("Failed to send message");
-      });
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-16 h-16 border-4 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-gray-300 font-semibold">Loading messages...</p>
-        </div>
-      </div>
-    );
-  }
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return people;
+    return people.filter((person) => fullName(person).toLowerCase().includes(q));
+  }, [people, query]);
 
   return (
-    <div className="min-h-screen bg-gray-900 flex relative overflow-hidden lg:ml-64">
-      {/* Decorative Background */}
-      <div className="absolute -top-40 -left-40 w-80 h-80 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute -bottom-40 -right-40 w-80 h-80 bg-gradient-to-br from-pink-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-message-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id="new-message-title" className="text-lg font-semibold text-ink">
+            New message
+          </h2>
+          <button type="button" className="icon-btn -mr-2" onClick={onClose} aria-label="Close">
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
 
-      {/* Conversations List */}
-      <div className="w-full md:w-96 border-r border-gray-700/50 bg-gray-800/50 backdrop-blur-xl z-10 relative flex flex-col">
-        <div className="p-4 border-b border-gray-700/50">
-          <div className="flex items-center gap-4 mb-4">
-            <div className="p-3 bg-gradient-to-r from-blue-500/20 to-purple-500/20 rounded-xl">
-              <MessageCircle className="w-6 h-6 text-purple-400" />
-            </div>
-            <h1 className="text-2xl font-extrabold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-              Messages
-            </h1>
+        {loading ? (
+          <Loader label="Loading people" />
+        ) : error ? (
+          <div className="alert alert-error" role="alert">
+            {error}
           </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
-          {conversations.length === 0 ? (
-            <div className="p-8 text-center">
-              <MessageCircle className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-              <p className="text-gray-400">No conversations yet</p>
-            </div>
-          ) : (
-            conversations.map((conversation) => (
-              <div
-                key={conversation.user.id}
-                onClick={() => setSelectedConversation(conversation)}
-                className={`p-4 border-b border-gray-700/30 cursor-pointer hover:bg-gray-700/30 transition-colors ${
-                  selectedConversation?.user.id === conversation.user.id
-                    ? "bg-gray-700/50 border-l-4 border-l-purple-500"
-                    : ""
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Image
-                    src={conversation.user.picture}
-                    className="w-12 h-12 rounded-full object-cover border-2 border-purple-500/50"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-white font-semibold truncate">
-                        {conversation.user.name} {conversation.user.surname}
-                      </p>
-                      {conversation.unreadCount > 0 && (
-                        <span className="bg-gradient-to-r from-red-500 to-pink-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                          {conversation.unreadCount}
-                        </span>
-                      )}
-                    </div>
-                    {conversation.lastMessage && (
-                      <p className="text-gray-400 text-sm truncate">
-                        {conversation.lastMessage.content}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Chat Area */}
-      <div className="flex-1 flex flex-col z-10 relative">
-        {selectedConversation ? (
+        ) : people.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="You don't follow anyone yet"
+            description="Follow people to start a conversation with them."
+            action={
+              <Link to="/profile/search" className="btn btn-secondary">
+                Find people
+              </Link>
+            }
+          />
+        ) : (
           <>
-            {/* Chat Header */}
-            <div className="p-4 border-b border-gray-700/50 bg-gray-800/50 backdrop-blur-xl flex items-center gap-3">
-              <button
-                onClick={() => setSelectedConversation(null)}
-                className="md:hidden p-2 rounded-lg hover:bg-gray-700/50 transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5 text-gray-300" />
-              </button>
-              <Image
-                src={selectedConversation.user.picture}
-                className="w-10 h-10 rounded-full object-cover border-2 border-purple-500/50"
+            <div className="relative mb-3">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-faint"
+                aria-hidden="true"
               />
-              <div>
-                <p className="text-white font-semibold">
-                  {selectedConversation.user.name} {selectedConversation.user.surname}
-                </p>
-                <p className="text-gray-400 text-xs">Online</p>
-              </div>
+              <input
+                type="search"
+                className="input pl-10"
+                placeholder="Search people you follow"
+                aria-label="Search people you follow"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                autoFocus
+              />
             </div>
-
-            {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {messages.length === 0 ? (
-                <div className="text-center py-12">
-                  <p className="text-gray-400">No messages yet. Start the conversation!</p>
-                </div>
+            <div className="-mx-2 max-h-80 overflow-y-auto">
+              {filtered.length === 0 ? (
+                <p className="px-2 py-6 text-center text-sm text-muted">No one matches "{query.trim()}".</p>
               ) : (
-                messages.map((message) => {
-                  const isMyMessage = message.senderId === myId;
-                  return (
-                    <div
-                      key={message.id}
-                      className={`flex ${isMyMessage ? "justify-end" : "justify-start"}`}
-                    >
-                      <div
-                        className={`max-w-xs md:max-w-md px-4 py-2 rounded-2xl ${
-                          isMyMessage
-                            ? "bg-gradient-to-r from-blue-500 to-purple-500 text-white"
-                            : "bg-gray-800 text-white border border-gray-700/50"
-                        }`}
-                      >
-                        <p className="text-sm">{message.content}</p>
-                        <div className="flex items-center justify-end gap-1 mt-1">
-                          <span className="text-xs opacity-70">
-                            {new Date(message.createdAt * 1000).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
-                          {isMyMessage && (
-                            message.read === 1 ? (
-                              <CheckCheck className="w-3 h-3 opacity-70" />
-                            ) : (
-                              <Check className="w-3 h-3 opacity-70" />
-                            )
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
+                filtered.map((person) => (
+                  <button
+                    key={person.id}
+                    type="button"
+                    onClick={() => onPick(person)}
+                    className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-subtle"
+                  >
+                    <Avatar src={person.picture} name={fullName(person)} />
+                    <span className="min-w-0 truncate text-sm font-medium text-ink">{fullName(person)}</span>
+                  </button>
+                ))
               )}
             </div>
-
-            {/* Message Input */}
-            <div className="p-4 border-t border-gray-700/50 bg-gray-800/50 backdrop-blur-xl">
-              <div className="flex gap-3">
-                <input
-                  type="text"
-                  value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
-                  onKeyPress={(e) => e.key === "Enter" && sendMessage()}
-                  placeholder="Type a message..."
-                  className="flex-1 px-4 py-3 rounded-xl bg-gray-700/80 border border-gray-600/50 text-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-purple-500/50 transition-all duration-300"
-                />
-                <button
-                  onClick={sendMessage}
-                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-500 to-purple-500 text-white font-semibold hover:shadow-lg hover:shadow-purple-500/50 transition-all duration-300"
-                >
-                  <Send className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
           </>
-        ) : (
-          <div className="flex-1 flex items-center justify-center">
-            <div className="text-center">
-              <MessageCircle className="w-24 h-24 text-gray-600 mx-auto mb-4" />
-              <h2 className="text-2xl font-bold text-gray-300 mb-2">Select a conversation</h2>
-              <p className="text-gray-400">Choose a conversation from the list to start messaging</p>
-            </div>
-          </div>
         )}
       </div>
     </div>
   );
 };
 
+export const Messages = () => {
+  const { user: me } = useOutletContext<IContext>();
+
+  const [conversations, setConversations] = useState<IConversation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+
+  const [activeUser, setActiveUser] = useState<IUser | null>(null);
+  const [messages, setMessages] = useState<IMessage[]>([]);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [threadError, setThreadError] = useState("");
+
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const activeIdRef = useRef<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const loadConversations = () => {
+    setLoading(true);
+    setListError("");
+    Axios.get<IResponse<IConversation[]>>("/messages/conversations")
+      .then((res) => {
+        const payload = res.data.payload;
+        setConversations(Array.isArray(payload) ? payload.filter((c) => c && c.user) : []);
+      })
+      .catch((err) => setListError(errorMessage(err, "Could not load your conversations.")))
+      .finally(() => setLoading(false));
+  };
+
+  const loadThread = (otherUserId: number) => {
+    setThreadLoading(true);
+    setThreadError("");
+    Axios.get<IResponse<IMessage[]>>(`/messages/conversation/${otherUserId}`)
+      .then((res) => {
+        if (activeIdRef.current !== otherUserId) return;
+        const payload = res.data.payload;
+        setMessages(Array.isArray(payload) ? payload : []);
+      })
+      .catch((err) => {
+        if (activeIdRef.current !== otherUserId) return;
+        setThreadError(errorMessage(err, "Could not load this conversation."));
+      })
+      .finally(() => {
+        if (activeIdRef.current === otherUserId) setThreadLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    loadConversations();
+  }, []);
+
+  // Open a thread: load its messages and mark them as read
+  useEffect(() => {
+    const id = activeUser?.id ?? null;
+    activeIdRef.current = id;
+    setMessages([]);
+    setThreadError("");
+    setSendError("");
+    setDraft("");
+    if (id === null) return;
+
+    loadThread(id);
+    Axios.patch(`/messages/read/${id}`)
+      .then(() => {
+        setConversations((prev) => prev.map((c) => (c.user.id === id ? { ...c, unreadCount: 0 } : c)));
+      })
+      .catch(() => undefined);
+  }, [activeUser?.id]);
+
+  // Keep the newest message in view
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, threadLoading]);
+
+  const sendMessage = (e: FormEvent) => {
+    e.preventDefault();
+    const content = draft.trim();
+    if (!content || !activeUser || sending) return;
+    const receiver = activeUser;
+
+    setSending(true);
+    setSendError("");
+    Axios.post<IResponse<IMessage>>("/messages", { receiverId: receiver.id, content })
+      .then((res) => {
+        const created = res.data.payload;
+        const message: IMessage =
+          created && typeof created === "object" && created.id
+            ? created
+            : {
+                id: Date.now(),
+                senderId: me.id,
+                receiverId: receiver.id,
+                content,
+                read: 0,
+                createdAt: Math.floor(Date.now() / 1000),
+              };
+        if (activeIdRef.current === receiver.id) {
+          setMessages((prev) => [...prev, message]);
+          setDraft("");
+        }
+        setConversations((prev) => [
+          { user: receiver, lastMessage: message, unreadCount: 0 },
+          ...prev.filter((c) => c.user.id !== receiver.id),
+        ]);
+      })
+      .catch((err) => setSendError(errorMessage(err, "Your message could not be sent. Try again.")))
+      .finally(() => {
+        setSending(false);
+        inputRef.current?.focus();
+      });
+  };
+
+  const startConversation = (person: IUser) => {
+    setPickerOpen(false);
+    const existing = conversations.find((c) => c.user.id === person.id);
+    setActiveUser(existing ? existing.user : person);
+  };
+
+  const isMine = (message: IMessage) => Number(message.senderId) === Number(me.id);
+
+  const newMessageButton = (primary: boolean) => (
+    <button
+      type="button"
+      className={`btn ${primary ? "btn-primary" : "btn-secondary"}`}
+      onClick={() => setPickerOpen(true)}
+    >
+      <Plus className="h-4 w-4" aria-hidden="true" />
+      New message
+    </button>
+  );
+
+  return (
+    <div className="page-wide">
+      <PageHeader
+        title="Messages"
+        subtitle="Chat privately with the people you follow."
+        actions={newMessageButton(true)}
+      />
+
+      <div className="card flex h-[calc(100dvh-11rem)] min-h-[28rem] overflow-hidden">
+        {/* Conversation list */}
+        <aside
+          className={`${
+            activeUser ? "hidden md:flex" : "flex"
+          } w-full min-w-0 flex-col md:w-80 md:shrink-0 md:border-r md:border-line`}
+          aria-label="Conversations"
+        >
+          <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4 sm:px-5">
+            <h2 className="section-title">Conversations</h2>
+            {conversations.length > 0 && (
+              <span className="text-[13px] text-muted tabular-nums">{conversations.length}</span>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {loading ? (
+              <Loader label="Loading conversations" />
+            ) : listError ? (
+              <div className="space-y-3 p-4">
+                <div className="alert alert-error" role="alert">
+                  {listError}
+                </div>
+                <button type="button" className="btn btn-secondary btn-block" onClick={loadConversations}>
+                  Try again
+                </button>
+              </div>
+            ) : conversations.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  icon={MessageCircle}
+                  title="No conversations yet"
+                  description="Send a message to someone you follow to get started."
+                />
+              </div>
+            ) : (
+              <ul>
+                {conversations.map((conversation) => {
+                  const other = conversation.user;
+                  const last = conversation.lastMessage;
+                  const selected = activeUser?.id === other.id;
+                  const unread = conversation.unreadCount > 0;
+                  return (
+                    <li key={other.id}>
+                      <button
+                        type="button"
+                        onClick={() => setActiveUser(other)}
+                        aria-current={selected ? "true" : undefined}
+                        className={`list-row w-full text-left ${selected ? "bg-brand-50 hover:bg-brand-50" : ""}`}
+                      >
+                        <Avatar src={other.picture} name={fullName(other)} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span
+                              className={`truncate text-sm text-ink ${unread ? "font-semibold" : "font-medium"}`}
+                            >
+                              {fullName(other)}
+                            </span>
+                            {last && (
+                              <span className="shrink-0 text-xs text-muted">{timeAgo(last.createdAt)}</span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 flex items-center justify-between gap-2">
+                            <span className={`truncate text-[13px] ${unread ? "text-body" : "text-muted"}`}>
+                              {last ? `${isMine(last) ? "You: " : ""}${last.content}` : "No messages yet"}
+                            </span>
+                            {unread && (
+                              <span className="badge shrink-0" aria-label={`${conversation.unreadCount} unread`}>
+                                {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </aside>
+
+        {/* Thread */}
+        <section className={`${activeUser ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col`}>
+          {activeUser ? (
+            <>
+              <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-2 sm:px-4">
+                <button
+                  type="button"
+                  className="icon-btn md:hidden"
+                  onClick={() => setActiveUser(null)}
+                  aria-label="Back to conversations"
+                >
+                  <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+                </button>
+                <Link
+                  to={`/profile/${activeUser.id}`}
+                  className="flex min-w-0 items-center gap-3 rounded-lg py-1 pr-2 md:pl-1"
+                >
+                  <Avatar src={activeUser.picture} name={fullName(activeUser)} size="sm" />
+                  <span className="truncate text-sm font-semibold text-ink hover:underline">
+                    {fullName(activeUser)}
+                  </span>
+                </Link>
+              </header>
+
+              <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto bg-canvas px-3 py-4 sm:px-5">
+                {threadLoading ? (
+                  <Loader label="Loading messages" />
+                ) : threadError ? (
+                  <div className="mx-auto max-w-sm space-y-3">
+                    <div className="alert alert-error" role="alert">
+                      {threadError}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-block"
+                      onClick={() => loadThread(activeUser.id)}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                ) : messages.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center text-center">
+                    <Avatar src={activeUser.picture} name={fullName(activeUser)} size="lg" />
+                    <p className="mt-3 text-sm font-semibold text-ink">{fullName(activeUser)}</p>
+                    <p className="mt-1 text-sm text-muted">No messages yet. Say hello.</p>
+                  </div>
+                ) : (
+                  <ul className="space-y-2">
+                    {messages.map((message) => {
+                      const mine = isMine(message);
+                      return (
+                        <li key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                          <div
+                            className={`max-w-[80%] px-3.5 py-2 sm:max-w-[70%] ${
+                              mine
+                                ? "rounded-2xl rounded-br-md bg-brand-600 text-white"
+                                : "rounded-2xl rounded-bl-md border border-line bg-surface text-ink"
+                            }`}
+                          >
+                            <p className="text-[15px] leading-snug break-words whitespace-pre-wrap">
+                              {message.content}
+                            </p>
+                            <div
+                              className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
+                                mine ? "text-white/80" : "text-muted"
+                              }`}
+                            >
+                              <span>{messageTime(message.createdAt)}</span>
+                              {mine &&
+                                (Number(message.read) === 1 ? (
+                                  <CheckCheck className="h-3.5 w-3.5" aria-label="Read" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5" aria-label="Sent" />
+                                ))}
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div className="shrink-0 border-t border-line p-3">
+                {sendError && (
+                  <div className="alert alert-error mb-3" role="alert">
+                    {sendError}
+                  </div>
+                )}
+                <form onSubmit={sendMessage} className="flex items-center gap-2">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    className="input"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder={`Message ${activeUser.name ?? ""}`.trim()}
+                    aria-label="Message"
+                    autoComplete="off"
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary h-11 w-11 shrink-0 px-0"
+                    disabled={sending || !draft.trim() || threadLoading}
+                    aria-label="Send message"
+                  >
+                    <Send className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </button>
+                </form>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-1 items-center justify-center bg-canvas p-6">
+              <EmptyState
+                icon={MessageCircle}
+                title="No conversation selected"
+                description="Choose a conversation from the list or start a new one."
+                action={newMessageButton(false)}
+              />
+            </div>
+          )}
+        </section>
+      </div>
+
+      {pickerOpen && <NewMessageModal onClose={() => setPickerOpen(false)} onPick={startConversation} />}
+    </div>
+  );
+};

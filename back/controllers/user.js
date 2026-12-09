@@ -21,12 +21,17 @@ const findMatchingUsers = async (searchText, viewer) => {
         orderBy: { id: 'asc' },
         take: 20,
     })
+    return withRelation(users, viewer)
+}
+
+/** Adds the viewer's relation to each user: isYouFollowing, isFollowingYou, requested. */
+const withRelation = async (users, viewer) => {
     if (!users.length) return []
 
-    const ids = users.map(user => user.id)
-    const [requests] = await Promise.all([
-        prisma.request.findMany({ where: { userId: viewer.id, requests: { in: ids } }, select: { requests: true } }),
-    ])
+    const requests = await prisma.request.findMany({
+        where: { userId: viewer.id, requests: { in: users.map(user => user.id) } },
+        select: { requests: true },
+    })
     const followingIds = new Set(viewer.following.map(user => user.id))
     const followerIds = new Set(viewer.followers.map(user => user.id))
     const requestedIds = new Set(requests.map(request => request.requests))
@@ -373,11 +378,11 @@ class UserController {
     }
 
     async getFollowers(req, res) {
-        return res.send({ status: 'ok', payload: req.user.followers })
+        return res.send({ status: 'ok', payload: await withRelation(req.user.followers, req.user) })
     }
 
     async getFollowings(req, res) {
-        return res.send({ status: 'ok', payload: req.user.following })
+        return res.send({ status: 'ok', payload: await withRelation(req.user.following, req.user) })
     }
 
     async block(req, res) {

@@ -1,212 +1,236 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import axios from "axios";
+import { Camera, ImageIcon } from "lucide-react";
 import { Axios } from "../../../lib/api";
-import { IContext, IResponse } from "../../../types";
-import { useNavigate, useOutletContext } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
-import { FaCamera, FaCheckCircle, FaExclamationCircle } from "react-icons/fa";
-import { Camera, Star } from "lucide-react";
+import { IContext, IResponse, IUser } from "../../../types";
+import { mediaUrl } from "../../../lib/helpers/image";
+
+/** The verified user may carry a cover photo, which the shared IUser type does not declare. */
+type UserWithCover = IUser & { cover?: string | null };
+
+interface Status {
+  type: "success" | "error";
+  text: string;
+}
+
+const errorMessage = (err: unknown, fallback: string): string => {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { message?: string } | undefined;
+    if (data?.message) return data.message;
+  }
+  return fallback;
+};
+
+/** Holds a picked file plus an object URL for previewing it. */
+const useFilePreview = () => {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState("");
+
+  useEffect(() => {
+    if (!file) {
+      setPreview("");
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  return { file, preview, setFile };
+};
+
+const StatusAlert = ({ status }: { status: Status | null }) =>
+  status && (
+    <div
+      className={`alert mt-4 ${status.type === "success" ? "alert-success" : "alert-error"}`}
+      role={status.type === "error" ? "alert" : "status"}
+    >
+      {status.text}
+    </div>
+  );
 
 const ImagePicker: React.FC = () => {
-  const picInput = useRef<HTMLInputElement | null>(null);
-  const [preview, setPreview] = useState<string>("");
-  const [isUploading, setIsUploading] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const navigate = useNavigate();
   const { user, setUser } = useOutletContext<IContext>();
-  const [darkMode, setDarkMode] = useState(true);
+  const current = user as UserWithCover;
 
-  const handlePreview = () => {
-    if (picInput.current?.files) {
-      const file = picInput.current.files[0];
-      setPreview(URL.createObjectURL(file));
-      setStatusMessage(null);
+  const pictureInput = useRef<HTMLInputElement | null>(null);
+  const coverInput = useRef<HTMLInputElement | null>(null);
+
+  const picture = useFilePreview();
+  const cover = useFilePreview();
+
+  const [savingPicture, setSavingPicture] = useState(false);
+  const [savingCover, setSavingCover] = useState(false);
+  const [pictureStatus, setPictureStatus] = useState<Status | null>(null);
+  const [coverStatus, setCoverStatus] = useState<Status | null>(null);
+
+  const pickFile = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    setFile: (file: File | null) => void,
+    setStatus: (status: Status | null) => void,
+  ) => {
+    const selected = e.target.files?.[0];
+    e.target.value = ""; // allow picking the same file again
+    if (!selected) return;
+    if (!selected.type.startsWith("image/")) {
+      setStatus({ type: "error", text: "Please choose an image file." });
+      return;
     }
+    setStatus(null);
+    setFile(selected);
   };
 
-  const handleUpload = () => {
-    if (picInput.current?.files) {
-      setIsUploading(true);
-      setStatusMessage(null);
-      const file = picInput.current.files[0];
-      const form = new FormData();
-      form.append("picture", file);
+  const savePicture = () => {
+    if (!picture.file || savingPicture) return;
+    const form = new FormData();
+    form.append("picture", picture.file);
 
-      Axios.patch<IResponse<string>>("/profile/upload", form)
-        .then((res) => {
-          setUser({ ...user, picture: res.data.payload });
-          setStatusMessage({
-            type: "success",
-            text: "Profile picture uploaded successfully!",
-          });
-          setTimeout(() => navigate("/profile"), 1500);
-        })
-        .catch(() => {
-          setStatusMessage({
-            type: "error",
-            text: "Failed to upload profile picture. Please try again.",
-          });
-        })
-        .finally(() => {
-          setIsUploading(false);
-        });
-    }
+    setSavingPicture(true);
+    setPictureStatus(null);
+    Axios.patch<IResponse<string>>("/profile/upload", form)
+      .then((res) => {
+        const path = res.data.payload;
+        if (typeof path === "string" && path) setUser({ ...user, picture: path });
+        picture.setFile(null);
+        setPictureStatus({ type: "success", text: "Your profile picture has been updated." });
+      })
+      .catch((err) =>
+        setPictureStatus({
+          type: "error",
+          text: errorMessage(err, "Could not upload your profile picture. Try again."),
+        }),
+      )
+      .finally(() => setSavingPicture(false));
   };
+
+  const saveCover = () => {
+    if (!cover.file || savingCover) return;
+    const form = new FormData();
+    form.append("cover", cover.file);
+
+    setSavingCover(true);
+    setCoverStatus(null);
+    Axios.patch<IResponse<string>>("/cover/upload", form)
+      .then((res) => {
+        const path = res.data.payload;
+        if (typeof path === "string" && path) {
+          const updated: UserWithCover = { ...user, cover: path };
+          setUser(updated);
+        }
+        cover.setFile(null);
+        setCoverStatus({ type: "success", text: "Your cover photo has been updated." });
+      })
+      .catch((err) =>
+        setCoverStatus({ type: "error", text: errorMessage(err, "Could not upload your cover photo. Try again.") }),
+      )
+      .finally(() => setSavingCover(false));
+  };
+
+  const coverSrc = cover.preview || (current.cover ? mediaUrl(current.cover) : "");
 
   return (
-    <div className={`min-h-screen py-12 px-4 sm:px-8 ${darkMode ? "bg-gray-900" : "bg-gradient-to-br from-indigo-100 via-purple-50 to-purple-100"} transition-colors duration-500 relative overflow-hidden flex items-center justify-center`}>
-      {/* Decorative Background Elements */}
-      <div className="absolute -top-32 -left-32 w-96 h-96 bg-gradient-to-br from-indigo-400 to-purple-500 rounded-full mix-blend-multiply opacity-15 animate-pulse-slow"></div>
-      <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-gradient-to-br from-purple-400 to-indigo-500 rounded-full mix-blend-multiply opacity-15 animate-pulse-slow delay-500"></div>
-      <div className="absolute top-1/3 left-1/2 w-72 h-72 bg-gradient-to-br from-purple-300 to-transparent rounded-full mix-blend-multiply opacity-10 animate-pulse-slow delay-200"></div>
+    <div>
+      {/* Profile picture */}
+      <h2 className="section-title">Profile picture</h2>
+      <p className="mt-1 text-sm text-muted">Shown next to your name on posts, comments and messages.</p>
 
-      <motion.div
-        className={`relative bg-white dark:bg-gray-800 bg-opacity-90 backdrop-blur-md rounded-3xl shadow-2xl w-full max-w-md p-8 overflow-hidden border border-gray-200/30 dark:border-gray-700/30 animate-slide-up`}
-        initial={{ opacity: 0, y: 50, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
-      >
-        {/* Decorative Gradient Layer */}
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-300/10 to-purple-300/10 pointer-events-none" />
-
-        {/* Header */}
-        <div className="flex flex-col items-center space-y-6 animate-fade-in">
-          <div className="flex flex-col items-center gap-3">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white drop-shadow-lg flex items-center gap-3">
-              <Camera className="w-8 h-8" />
-              Upload Profile Picture
-            </h1>
-            <p className="text-gray-300 text-center max-w-md flex items-center gap-2">
-              <Star className="w-5 h-5" />
-              Personalize your profile with a new photo
-            </p>
+      <div className="mt-4 flex flex-wrap items-center gap-4 sm:gap-5">
+        <img
+          src={picture.preview || mediaUrl(user.picture)}
+          alt={picture.preview ? "New profile picture preview" : "Current profile picture"}
+          className="avatar h-24 w-24"
+        />
+        <div className="min-w-0">
+          <div className="flex flex-wrap gap-2">
+            {picture.file ? (
+              <>
+                <button type="button" className="btn btn-primary" onClick={savePicture} disabled={savingPicture}>
+                  {savingPicture ? "Saving…" : "Save picture"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => picture.setFile(null)}
+                  disabled={savingPicture}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-secondary" onClick={() => pictureInput.current?.click()}>
+                <Camera className="h-4 w-4" aria-hidden="true" />
+                Choose picture
+              </button>
+            )}
           </div>
-          <div className="flex items-center gap-3">
-            <span className="text-sm font-medium text-gray-200">Dark Mode</span>
-            <button
-              onClick={() => setDarkMode(!darkMode)}
-              className={`relative w-14 h-7 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
-                darkMode ? "bg-indigo-600" : "bg-gray-300"
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full shadow-md transform transition-transform duration-300 ${
-                  darkMode ? "translate-x-7" : "translate-x-0"
-                }`}
-              />
-            </button>
-          </div>
+          <p className="field-hint">
+            {picture.file ? `Preview of ${picture.file.name}. Save to apply it.` : "JPG or PNG. A square image works best."}
+          </p>
         </div>
-
-        <AnimatePresence>
-          {statusMessage && (
-            <motion.div
-              className={`mb-6 p-4 rounded-xl flex items-center gap-3 ${
-                statusMessage.type === "success"
-                  ? "bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200"
-                  : "bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200"
-              } shadow-md`}
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.3, type: "spring", stiffness: 120 }}
-            >
-              {statusMessage.type === "success" ? (
-                <FaCheckCircle className="text-green-600 dark:text-green-400 text-lg" />
-              ) : (
-                <FaExclamationCircle className="text-red-600 dark:text-red-400 text-lg" />
-              )}
-              <span className="font-medium">{statusMessage.text}</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <motion.div
-          className="flex justify-center mt-6"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3, duration: 0.5, type: "spring", stiffness: 100 }}
-        >
-          <motion.button
-            onClick={() => picInput.current?.click()}
-            disabled={isUploading}
-            className={`flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-white transition-all duration-300 shadow-md ${
-              isUploading
-                ? "bg-gray-500 cursor-not-allowed"
-                : "bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600"
-            }`}
-            whileHover={{ scale: isUploading ? 1 : 1.05, boxShadow: isUploading ? "none" : "0 10px 20px rgba(0, 0, 0, 0.2)" }}
-            whileTap={{ scale: isUploading ? 1 : 0.95 }}
-            transition={{ duration: 0.2 }}
-          >
-            <FaCamera className="text-lg" />
-            Choose a Picture
-          </motion.button>
-        </motion.div>
-
         <input
           type="file"
           accept="image/*"
-          ref={picInput}
+          ref={pictureInput}
           className="hidden"
-          onChange={handlePreview}
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(e) => pickFile(e, picture.setFile, setPictureStatus)}
         />
+      </div>
+      <StatusAlert status={pictureStatus} />
 
-        {/* Preview Section with Unified Upload/Cancel Buttons */}
-        <AnimatePresence>
-          {preview && (
-            <motion.div
-              className="mt-8 text-center"
-              initial={{ opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.8 }}
-              transition={{ duration: 0.4, type: "spring", stiffness: 120 }}
-            >
-              <p className="mb-3 text-gray-600 dark:text-gray-400 font-medium">Preview:</p>
-              <motion.img
-                src={preview}
-                className="w-48 h-48 object-cover rounded-full border-4 border-indigo-200 dark:border-gray-700 mx-auto shadow-lg"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: 0.2, duration: 0.4, type: "spring", stiffness: 100 }}
-              />
+      <div className="divider my-6" />
 
-              <div className="mt-4 flex justify-center gap-4">
-                {["Upload", "Cancel"].map((type) => {
-                  const isUpload = type === "Upload";
-                  return (
-                    <motion.button
-                      key={type}
-                      onClick={isUpload ? handleUpload : () => setPreview("")}
-                      disabled={isUploading}
-                      className={`flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-white shadow-md transition-all duration-300 w-48 ${
-                        isUploading
-                          ? "bg-gray-500 cursor-not-allowed"
-                          : isUpload
-                          ? "bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600"
-                          : "bg-red-500 hover:bg-red-600"
-                      }`}
-                      whileHover={{ scale: isUploading ? 1 : 1.05 }}
-                      whileTap={{ scale: isUploading ? 1 : 0.95 }}
-                    >
-                      {isUpload ? "Upload Picture" : "Cancel"}
-                    </motion.button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+      {/* Cover photo */}
+      <h2 className="section-title">Cover photo</h2>
+      <p className="mt-1 text-sm text-muted">The wide image at the top of your profile.</p>
 
-        <motion.div
-          className="mt-8 text-center text-gray-600 dark:text-gray-400 text-sm space-y-2"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.6, duration: 0.4, type: "spring", stiffness: 100 }}
-        >
-          <p className="font-medium">Add or change it, you're always ugly 😄</p>
-          <p>Choose a picture to make your profile stand out.</p>
-        </motion.div>
-      </motion.div>
+      <div className="mt-4 overflow-hidden rounded-xl border border-line bg-subtle">
+        {coverSrc ? (
+          <img
+            src={coverSrc}
+            alt={cover.preview ? "New cover photo preview" : "Current cover photo"}
+            className="aspect-[3/1] w-full object-cover"
+          />
+        ) : (
+          <div className="flex aspect-[3/1] w-full flex-col items-center justify-center gap-2 text-muted">
+            <ImageIcon className="h-6 w-6" aria-hidden="true" />
+            <span className="text-[13px]">No cover photo yet</span>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {cover.file ? (
+          <>
+            <button type="button" className="btn btn-primary" onClick={saveCover} disabled={savingCover}>
+              {savingCover ? "Saving…" : "Save cover"}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => cover.setFile(null)} disabled={savingCover}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-secondary" onClick={() => coverInput.current?.click()}>
+            <ImageIcon className="h-4 w-4" aria-hidden="true" />
+            Choose cover
+          </button>
+        )}
+      </div>
+      <p className="field-hint">
+        {cover.file ? `Preview of ${cover.file.name}. Save to apply it.` : "A wide image, around 3:1, works best."}
+      </p>
+      <input
+        type="file"
+        accept="image/*"
+        ref={coverInput}
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => pickFile(e, cover.setFile, setCoverStatus)}
+      />
+      <StatusAlert status={coverStatus} />
     </div>
   );
 };

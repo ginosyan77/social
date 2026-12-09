@@ -6,6 +6,7 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "nodemon --ignore public/ --ignore prisma/ index.js",
     "start": "node index.js",
+    "postinstall": "prisma generate",
     "prisma": "dotenv -e ../.env -- prisma",
     "db:generate": "dotenv -e ../.env -- prisma generate",
     "db:migrate": "dotenv -e ../.env -- prisma migrate dev",

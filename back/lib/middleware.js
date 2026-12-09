@@ -35,6 +35,7 @@ export async function authMiddleware(req, res, next) {
             where: { id: decoded.id },
             select: {
                 ...publicUser,
+                login: true, // own login only; never included for other users
                 followers: { select: { follower: { select: publicUser } }, orderBy: { id: 'desc' } },
                 following: { select: { target: { select: publicUser } }, orderBy: { id: 'desc' } },
             },

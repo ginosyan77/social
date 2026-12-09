@@ -1,11 +1,11 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import axios from "axios";
+import { ChevronLeft, ChevronRight, Clock, Images, Plus, X } from "lucide-react";
 import { Axios } from "../../lib/api";
-import { IResponse, IUser } from "../../types";
-import { useNavigate } from "react-router-dom";
-import { Image } from "../../lib/helpers/image";
-import { Camera, X, ChevronLeft, ChevronRight, Clock } from "lucide-react";
-import { useOutletContext } from "react-router-dom";
-import { IContext } from "../../types";
+import { IContext, IResponse, IUser } from "../../types";
+import { mediaUrl } from "../../lib/helpers/image";
+import { Avatar, EmptyState, PageHeader, timeAgo } from "../../components/ui";
 
 interface IStory {
   id: number;
@@ -21,284 +21,418 @@ interface IStoryGroup {
   stories: IStory[];
 }
 
+interface ViewerPosition {
+  group: number;
+  story: number;
+}
+
+const errorMessage = (err: unknown, fallback: string): string => {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { message?: string } | undefined;
+    if (data?.message) return data.message;
+  }
+  return fallback;
+};
+
+const fullName = (user: IUser) => `${user.name ?? ""} ${user.surname ?? ""}`.trim() || "User";
+
+const timeRemaining = (expiresAt: number): string => {
+  const expires = Number(expiresAt);
+  if (!expires) return "";
+  const seconds = (expires < 1e12 ? expires : Math.floor(expires / 1000)) - Math.floor(Date.now() / 1000);
+  if (seconds <= 0) return "Expired";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours > 0 ? `Expires in ${hours}h ${minutes}m` : `Expires in ${Math.max(1, minutes)}m`;
+};
+
+const viewerButton =
+  "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white transition-colors duration-150 hover:bg-white/20 disabled:opacity-30";
+
 export const Stories = () => {
   const { user } = useOutletContext<IContext>();
-  const navigate = useNavigate();
-  const [storyGroups, setStoryGroups] = useState<IStoryGroup[]>([]);
-  const [currentGroupIndex, setCurrentGroupIndex] = useState(0);
-  const [currentStoryIndex, setCurrentStoryIndex] = useState(0);
+
+  const [groups, setGroups] = useState<IStoryGroup[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showViewer, setShowViewer] = useState(false);
+  const [error, setError] = useState("");
+  const [viewer, setViewer] = useState<ViewerPosition | null>(null);
+
+  const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchStories = (silent = false) => {
+    if (!silent) setLoading(true);
+    Axios.get<IResponse<IStoryGroup[]>>("/stories")
+      .then((res) => {
+        const payload = Array.isArray(res.data.payload) ? res.data.payload : [];
+        const valid = payload.filter((g) => g && g.user && Array.isArray(g.stories) && g.stories.length > 0);
+        // Own stories first
+        valid.sort((a, b) => Number(b.user.id === user.id) - Number(a.user.id === user.id));
+        setGroups(valid);
+        setError("");
+      })
+      .catch((err) => {
+        if (!silent) setError(errorMessage(err, "Could not load stories."));
+      })
+      .finally(() => setLoading(false));
+  };
 
   useEffect(() => {
     fetchStories();
   }, []);
 
-  const fetchStories = () => {
-    setLoading(true);
-    Axios.get<IResponse<IStoryGroup[]>>("/stories")
-      .then((res) => {
-        setStoryGroups(res.data.payload || []);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error("Error fetching stories:", err);
-        setLoading(false);
-      });
-  };
-
-  const handleStoryClick = (groupIndex: number, storyIndex: number) => {
-    setCurrentGroupIndex(groupIndex);
-    setCurrentStoryIndex(storyIndex);
-    setShowViewer(true);
-  };
-
-  const nextStory = () => {
-    const currentGroup = storyGroups[currentGroupIndex];
-    if (currentStoryIndex < currentGroup.stories.length - 1) {
-      setCurrentStoryIndex(currentStoryIndex + 1);
-    } else if (currentGroupIndex < storyGroups.length - 1) {
-      setCurrentGroupIndex(currentGroupIndex + 1);
-      setCurrentStoryIndex(0);
-    } else {
-      setShowViewer(false);
+  // Release the object URL of the selected picture
+  useEffect(() => {
+    if (!file) {
+      setPreview("");
+      return;
     }
-  };
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
-  const prevStory = () => {
-    if (currentStoryIndex > 0) {
-      setCurrentStoryIndex(currentStoryIndex - 1);
-    } else if (currentGroupIndex > 0) {
-      setCurrentGroupIndex(currentGroupIndex - 1);
-      const prevGroup = storyGroups[currentGroupIndex - 1];
-      setCurrentStoryIndex(prevGroup.stories.length - 1);
-    }
-  };
+  const nextStory = () =>
+    setViewer((v) => {
+      if (!v) return v;
+      const group = groups[v.group];
+      if (!group) return null;
+      if (v.story < group.stories.length - 1) return { group: v.group, story: v.story + 1 };
+      if (v.group < groups.length - 1) return { group: v.group + 1, story: 0 };
+      return null;
+    });
 
-  const handleFileSelect = () => {
-    fileInputRef.current?.click();
-  };
+  const prevStory = () =>
+    setViewer((v) => {
+      if (!v) return v;
+      if (v.story > 0) return { group: v.group, story: v.story - 1 };
+      if (v.group > 0) {
+        const previous = groups[v.group - 1];
+        return { group: v.group - 1, story: Math.max(0, (previous?.stories.length ?? 1) - 1) };
+      }
+      return v;
+    });
+
+  const viewerOpen = viewer !== null;
+
+  useEffect(() => {
+    if (!viewerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewer(null);
+      else if (e.key === "ArrowRight") nextStory();
+      else if (e.key === "ArrowLeft") prevStory();
+    };
+    window.addEventListener("keydown", onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [viewerOpen, groups]);
+
+  const openPicker = () => fileInputRef.current?.click();
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      setPreview(URL.createObjectURL(file));
+    const selected = e.target.files?.[0];
+    e.target.value = ""; // allow picking the same file again
+    if (!selected) return;
+    if (!selected.type.startsWith("image/")) {
+      setError("Please choose an image file.");
+      return;
     }
+    setError("");
+    setUploadError("");
+    setFile(selected);
+  };
+
+  const cancelUpload = () => {
+    if (uploading) return;
+    setFile(null);
+    setUploadError("");
   };
 
   const handleUpload = () => {
-    if (!fileInputRef.current?.files) return;
-
-    const file = fileInputRef.current.files[0];
+    if (!file || uploading) return;
     const form = new FormData();
     form.append("photo", file);
 
+    setUploading(true);
+    setUploadError("");
     Axios.post<IResponse<IStory>>("/stories", form)
       .then(() => {
-        setPreview("");
-        fileInputRef.current!.value = "";
-        fetchStories();
+        setFile(null);
+        fetchStories(true);
       })
-      .catch((err) => {
-        console.error("Error uploading story:", err);
-        alert("Failed to upload story");
-      });
+      .catch((err) => setUploadError(errorMessage(err, "Your story could not be shared. Try again.")))
+      .finally(() => setUploading(false));
   };
 
-  const getTimeRemaining = (expiresAt: number) => {
-    const now = Math.floor(Date.now() / 1000);
-    const remaining = expiresAt - now;
-    const hours = Math.floor(remaining / 3600);
-    const minutes = Math.floor((remaining % 3600) / 60);
-    return `${hours}h ${minutes}m`;
-  };
+  const recent = useMemo(
+    () =>
+      groups
+        .flatMap((group, groupIndex) =>
+          group.stories.map((story, storyIndex) => ({ story, owner: group.user, groupIndex, storyIndex })),
+        )
+        .sort((a, b) => Number(b.story.createdAt) - Number(a.story.createdAt)),
+    [groups],
+  );
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-16 h-16 border-4 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-gray-300 font-semibold">Loading stories...</p>
-        </div>
-      </div>
-    );
-  }
-
-  const currentGroup = storyGroups[currentGroupIndex];
-  const currentStory = currentGroup?.stories[currentStoryIndex];
+  const currentGroup = viewer ? groups[viewer.group] : undefined;
+  const currentStory = viewer ? currentGroup?.stories[viewer.story] : undefined;
+  const isFirst = !!viewer && viewer.group === 0 && viewer.story === 0;
 
   return (
-    <div className="min-h-screen bg-gray-900 page-container relative overflow-hidden">
-      {/* Decorative Background */}
-      <div className="absolute -top-40 -left-40 w-80 h-80 bg-gradient-to-br from-purple-500/20 to-pink-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute -bottom-40 -right-40 w-80 h-80 bg-gradient-to-br from-pink-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
-
-      {/* Header */}
-      <div className="content-container-wide space-block z-10 relative">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="p-4 bg-gradient-to-r from-purple-500/20 to-pink-500/20 rounded-2xl">
-              <Camera className="w-10 h-10 text-purple-400" />
-            </div>
-            <div>
-              <h1 className="text-3xl sm:text-4xl font-extrabold bg-gradient-to-r from-purple-400 via-pink-400 to-blue-400 bg-clip-text text-transparent">
-                Stories
-              </h1>
-              <p className="text-gray-400 mt-1">Temporary posts that expire in 24 hours</p>
-            </div>
-          </div>
-
-          {/* Create Story Button */}
-          <button
-            onClick={handleFileSelect}
-            className="px-6 py-3 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold hover:shadow-lg hover:shadow-purple-500/50 transition-all duration-300 flex items-center gap-2"
-          >
-            <Camera className="w-5 h-5" />
-            Create Story
+    <div className="page-wide">
+      <PageHeader
+        title="Stories"
+        subtitle="Photos from you and the people you follow. They disappear after 24 hours."
+        actions={
+          <button type="button" className="btn btn-primary" onClick={openPicker}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add story
           </button>
-          <input
-            type="file"
-            accept="image/*"
-            ref={fileInputRef}
-            onChange={handleFileChange}
-            className="hidden"
-          />
+        }
+      />
+      <input
+        type="file"
+        accept="image/*"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+
+      {error && (
+        <div className="alert alert-error mb-4" role="alert">
+          {error}
+        </div>
+      )}
+
+      {/* Story rings */}
+      <div className="card card-pad">
+        <div className="flex gap-3 overflow-x-auto px-1 py-2 sm:gap-4">
+          <button
+            type="button"
+            onClick={openPicker}
+            className="flex w-[76px] shrink-0 flex-col items-center gap-2 rounded-lg"
+          >
+            <span className="relative">
+              <Avatar src={user.picture} name={fullName(user)} size="lg" />
+              <span className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-white ring-2 ring-surface">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </span>
+            </span>
+            <span className="w-full truncate text-center text-[13px] font-medium text-body">Add story</span>
+          </button>
+
+          {loading
+            ? Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="flex w-[76px] shrink-0 flex-col items-center gap-2" aria-hidden="true">
+                  <div className="skeleton h-14 w-14 rounded-full" />
+                  <div className="skeleton h-3 w-12" />
+                </div>
+              ))
+            : groups.map((group, groupIndex) => (
+                <button
+                  key={group.user.id}
+                  type="button"
+                  onClick={() => setViewer({ group: groupIndex, story: 0 })}
+                  className="flex w-[76px] shrink-0 flex-col items-center gap-2 rounded-lg"
+                  aria-label={`View ${group.user.id === user.id ? "your" : `${fullName(group.user)}'s`} story`}
+                >
+                  <Avatar
+                    src={group.user.picture}
+                    name={fullName(group.user)}
+                    size="lg"
+                    className="ring-2 ring-brand-500 ring-offset-2 ring-offset-surface"
+                  />
+                  <span className="w-full truncate text-center text-[13px] font-medium text-ink">
+                    {group.user.id === user.id ? "Your story" : group.user.name}
+                  </span>
+                </button>
+              ))}
         </div>
       </div>
 
-      {/* Stories Grid */}
-      <div className="content-container-wide grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6 z-10 relative">
-        {storyGroups.length === 0 ? (
-          <div className="col-span-full bg-gray-800/90 backdrop-blur-xl rounded-3xl p-12 text-center border border-gray-700/50 shadow-xl">
-            <Camera className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <h2 className="text-2xl font-bold text-gray-300 mb-2">No stories yet</h2>
-            <p className="text-gray-400">Create your first story or follow people to see theirs!</p>
+      {/* Recent stories */}
+      <div className="mt-6">
+        {loading ? (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="skeleton aspect-[3/4] rounded-2xl" aria-hidden="true" />
+            ))}
           </div>
+        ) : groups.length === 0 ? (
+          !error && (
+            <EmptyState
+              icon={Images}
+              title="No active stories"
+              description="Nobody you follow has shared a story in the last 24 hours. Be the first."
+              action={
+                <button type="button" className="btn btn-secondary" onClick={openPicker}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add story
+                </button>
+              }
+            />
+          )
         ) : (
-          storyGroups.map((group, groupIdx) => (
-            <div
-              key={group.user.id}
-              onClick={() => handleStoryClick(groupIdx, 0)}
-              className="relative group cursor-pointer bg-gray-800/90 backdrop-blur-xl rounded-2xl p-4 border border-gray-700/50 hover:border-purple-500/50 transition-all duration-300 hover:shadow-purple-500/30"
-            >
-              <div className="relative">
-                <div className="absolute inset-0 bg-gradient-to-r from-purple-500/50 to-pink-500/50 rounded-full blur-lg opacity-50 group-hover:opacity-70 transition-opacity"></div>
-                <Image
-                  src={group.user.picture}
-                  className="relative w-20 h-20 rounded-full object-cover border-4 border-transparent bg-gradient-to-r from-purple-500 to-pink-500 bg-clip-border mx-auto mb-2"
-                />
-              </div>
-              <p className="text-white text-sm font-semibold text-center truncate">
-                {group.user.name}
-              </p>
-              <div className="flex items-center justify-center gap-1 mt-1">
-                <Clock className="w-3 h-3 text-gray-400" />
-                <span className="text-xs text-gray-400">
-                  {group.stories.length} {group.stories.length === 1 ? "story" : "stories"}
-                </span>
-              </div>
+          <>
+            <h2 className="section-title mb-3">Recent</h2>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+              {recent.map(({ story, owner, groupIndex, storyIndex }) => (
+                <button
+                  key={story.id}
+                  type="button"
+                  onClick={() => setViewer({ group: groupIndex, story: storyIndex })}
+                  className="card overflow-hidden text-left transition-colors duration-150 hover:border-line-strong"
+                  aria-label={`View story by ${fullName(owner)}`}
+                >
+                  <img
+                    src={mediaUrl(story.picture)}
+                    alt=""
+                    loading="lazy"
+                    className="aspect-[3/4] w-full bg-subtle object-cover"
+                  />
+                  <span className="flex items-center gap-2 px-3 py-2.5">
+                    <Avatar src={owner.picture} name={fullName(owner)} size="xs" />
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                      {owner.id === user.id ? "You" : fullName(owner)}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted">{timeAgo(story.createdAt)}</span>
+                  </span>
+                </button>
+              ))}
             </div>
-          ))
+          </>
         )}
       </div>
 
-      {/* Story Viewer */}
-      {showViewer && currentStory && (
-        <div className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center">
-          <div className="relative w-full h-full max-w-2xl mx-auto">
-            {/* Close Button */}
-            <button
-              onClick={() => setShowViewer(false)}
-              className="absolute top-4 right-4 z-10 p-2 bg-gray-800/80 rounded-full hover:bg-gray-700 transition-colors"
-            >
-              <X className="w-6 h-6 text-white" />
-            </button>
-
-            {/* Navigation Buttons */}
-            <button
-              onClick={prevStory}
-              className="absolute left-4 top-1/2 -translate-y-1/2 z-10 p-3 bg-gray-800/80 rounded-full hover:bg-gray-700 transition-colors"
-            >
-              <ChevronLeft className="w-6 h-6 text-white" />
-            </button>
-            <button
-              onClick={nextStory}
-              className="absolute right-4 top-1/2 -translate-y-1/2 z-10 p-3 bg-gray-800/80 rounded-full hover:bg-gray-700 transition-colors"
-            >
-              <ChevronRight className="w-6 h-6 text-white" />
-            </button>
-
-            {/* Story Image */}
-            <img
-              src={import.meta.env.VITE_BASE + currentStory.picture}
-              alt="Story"
-              className="w-full h-full object-contain"
-            />
-
-            {/* Story Info */}
-            <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-6">
-              <div className="flex items-center gap-3 mb-2">
-                <Image
-                  src={currentGroup.user.picture}
-                  className="w-10 h-10 rounded-full object-cover border-2 border-purple-500/50"
+      {/* Viewer: the one dark surface in the app, because it is a media viewer */}
+      {viewer && currentGroup && currentStory && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col bg-ink/95 text-white"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Story by ${fullName(currentGroup.user)}`}
+        >
+          <div className="mx-auto w-full max-w-2xl shrink-0 px-4 pt-4">
+            <div className="flex gap-1" aria-hidden="true">
+              {currentGroup.stories.map((story, index) => (
+                <span
+                  key={story.id}
+                  className={`h-1 flex-1 rounded-full ${index <= viewer.story ? "bg-white" : "bg-white/25"}`}
                 />
-                <div>
-                  <p className="text-white font-semibold">
-                    {currentGroup.user.name} {currentGroup.user.surname}
-                  </p>
-                  <p className="text-gray-300 text-sm">
-                    {new Date(currentStory.createdAt * 1000).toLocaleString()}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-gray-300">
-                <Clock className="w-4 h-4" />
-                <span>Expires in {getTimeRemaining(currentStory.expiresAt)}</span>
-              </div>
+              ))}
             </div>
+            <div className="mt-3 flex items-center gap-3">
+              <Link
+                to={`/profile/${currentGroup.user.id}`}
+                className="flex min-w-0 flex-1 items-center gap-3"
+                onClick={() => setViewer(null)}
+              >
+                <Avatar src={currentGroup.user.picture} name={fullName(currentGroup.user)} />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold text-white">
+                    {fullName(currentGroup.user)}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-xs text-white/70">
+                    <span>{timeAgo(currentStory.createdAt)}</span>
+                    {timeRemaining(currentStory.expiresAt) && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                        <span>{timeRemaining(currentStory.expiresAt)}</span>
+                      </>
+                    )}
+                  </span>
+                </span>
+              </Link>
+              <span className="shrink-0 text-xs text-white/70 tabular-nums">
+                {viewer.story + 1} / {currentGroup.stories.length}
+              </span>
+              <button type="button" className={viewerButton} onClick={() => setViewer(null)} aria-label="Close story">
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
 
-            {/* Progress Bar */}
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gray-800/50">
-              <div
-                className="h-full bg-gradient-to-r from-purple-500 to-pink-500 transition-all duration-1000"
-                style={{
-                  width: `${((currentStoryIndex + 1) / currentGroup.stories.length) * 100}%`,
-                }}
-              />
-            </div>
+          <div
+            className="relative flex min-h-0 flex-1 items-center justify-center gap-3 px-4 py-4"
+            onClick={() => setViewer(null)}
+          >
+            <button
+              type="button"
+              className={`${viewerButton} absolute left-3 z-10 sm:static`}
+              onClick={(e) => {
+                e.stopPropagation();
+                prevStory();
+              }}
+              disabled={isFirst}
+              aria-label="Previous story"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <img
+              key={currentStory.id}
+              src={mediaUrl(currentStory.picture)}
+              alt={`Story by ${fullName(currentGroup.user)}`}
+              className="max-h-[80dvh] max-w-full min-w-0 rounded-xl object-contain"
+              onClick={(e) => {
+                e.stopPropagation();
+                nextStory();
+              }}
+            />
+            <button
+              type="button"
+              className={`${viewerButton} absolute right-3 z-10 sm:static`}
+              onClick={(e) => {
+                e.stopPropagation();
+                nextStory();
+              }}
+              aria-label="Next story"
+            >
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+            </button>
           </div>
         </div>
       )}
 
-      {/* Upload Preview Modal */}
-      {preview && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-gray-800 rounded-3xl p-8 max-w-md w-full border border-gray-700/50 shadow-2xl">
-            <h2 className="text-2xl font-bold text-white mb-4 bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
-              Create Story
+      {/* Upload flow */}
+      {file && preview && (
+        <div className="modal-backdrop" onClick={cancelUpload}>
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="new-story-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="new-story-title" className="text-lg font-semibold text-ink">
+              New story
             </h2>
+            <p className="mt-1 text-sm text-muted">Your followers can see it for 24 hours.</p>
             <img
               src={preview}
-              alt="Preview"
-              className="w-full h-64 object-cover rounded-xl mb-4"
+              alt="Selected picture preview"
+              className="mt-4 max-h-[50dvh] w-full rounded-xl bg-subtle object-contain"
             />
-            <div className="flex gap-3">
-              <button
-                onClick={handleUpload}
-                className="flex-1 py-3 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold shadow-lg shadow-purple-500/50 hover:shadow-purple-500/70 transition-all duration-300"
-              >
-                Upload Story
-              </button>
-              <button
-                onClick={() => {
-                  setPreview("");
-                  fileInputRef.current!.value = "";
-                }}
-                className="flex-1 py-3 rounded-xl bg-gray-700 text-gray-300 font-semibold hover:bg-gray-600 transition-all duration-300"
-              >
+            {uploadError && (
+              <div className="alert alert-error mt-4" role="alert">
+                {uploadError}
+              </div>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" className="btn btn-secondary" onClick={cancelUpload} disabled={uploading}>
                 Cancel
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleUpload} disabled={uploading}>
+                {uploading ? "Sharing…" : "Share story"}
               </button>
             </div>
           </div>
@@ -307,4 +441,3 @@ export const Stories = () => {
     </div>
   );
 };
-
