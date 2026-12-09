@@ -5,6 +5,7 @@ import axios from "axios";
 import { Axios } from "../../lib/api";
 import { Avatar } from "../../components/ui";
 import { BrandMark } from "../../components/brand";
+import { ThemeToggle } from "../../lib/theme";
 import {
   Activity,
   Bell,

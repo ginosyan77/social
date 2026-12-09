@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
 import { CircleAlert, Heart, MessageCircle, Newspaper, Pencil, Repeat2, Trash2, X } from "lucide-react";
@@ -90,10 +91,13 @@ interface PostCardProps {
   deleting?: boolean;
   /** Extra element in the header, left of the owner actions (for example a rank) */
   badge?: ReactNode;
+  /** Replaces the comments dialog (the single post page focuses its own comment box instead) */
+  onComments?: () => void;
 }
 
 /** The shared post card: author row, text, picture, like / comment / repost actions. */
-export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelete, deleting, badge }: PostCardProps) => {
+export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelete, deleting, badge, onComments }: PostCardProps) => {
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const [liking, setLiking] = useState(false);
   const [reposting, setReposting] = useState(false);
   const [error, setError] = useState("");
@@ -105,7 +109,7 @@ export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelet
   const liked = isPostLiked(post, user);
   const reposted = !!post.isReposted;
   const time = timeAgo(post.createdAt);
-  const commentsLink = `/profile/comment/${post.id}`;
+  const openComments = () => (onComments ? onComments() : setCommentsOpen(true));
 
   const handleLike = () => {
     if (liking) return;
@@ -187,14 +191,19 @@ export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelet
       {post.title && <PostText text={post.title} className="px-4 pt-3 sm:px-5" />}
 
       {post.picture && (
-        <Link to={commentsLink} className="mt-3 block border-y border-line bg-subtle">
+        <button
+          type="button"
+          onClick={openComments}
+          aria-label="Open post and comments"
+          className="mt-3 block w-full cursor-pointer border-y border-line bg-subtle"
+        >
           <img
             src={mediaUrl(post.picture)}
             alt={post.title ? `Photo: ${post.title}` : `Photo posted by ${authorName}`}
             loading="lazy"
             className="max-h-[32rem] w-full object-cover"
           />
-        </Link>
+        </button>
       )}
 
       {error && (
@@ -215,10 +224,17 @@ export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelet
           <Heart className={`h-[18px] w-[18px] ${liked ? "fill-like" : ""}`} aria-hidden="true" />
           {likeCount(post)}
         </button>
-        <Link to={commentsLink} className="btn btn-ghost px-3 tabular-nums" aria-label="Comments">
+        <button
+          type="button"
+          onClick={openComments}
+          className="btn btn-ghost px-3 tabular-nums"
+          aria-label="Comments"
+          aria-haspopup="dialog"
+          data-shot="comments"
+        >
           <MessageCircle className="h-[18px] w-[18px]" aria-hidden="true" />
           {commentCount(post)}
-        </Link>
+        </button>
         <button
           type="button"
           onClick={handleRepost}
@@ -231,7 +247,302 @@ export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelet
           {post.repostsCount || 0}
         </button>
       </div>
+
+      {!onComments && (
+        <button
+          type="button"
+          onClick={openComments}
+          className="flex w-full cursor-pointer items-center gap-3 border-t border-line px-4 py-3 text-left text-sm text-muted transition-colors hover:bg-subtle hover:text-body sm:px-5"
+        >
+          <Avatar src={user?.picture} name="You" size="xs" />
+          Add a comment…
+        </button>
+      )}
+
+      {commentsOpen && (
+        <CommentsDialog
+          post={post}
+          user={user}
+          author={author}
+          liked={liked}
+          liking={liking}
+          onLike={handleLike}
+          onChange={onChange}
+          onClose={() => setCommentsOpen(false)}
+        />
+      )}
     </article>
+  );
+};
+
+interface CommentsDialogProps {
+  post: FeedPost;
+  user?: IUser | null;
+  author: IUser | null;
+  liked: boolean;
+  liking: boolean;
+  onLike: () => void;
+  onChange: (post: FeedPost) => void;
+  onClose: () => void;
+}
+
+/** Post with its comments in a dialog: picture on the left, conversation and the comment box on the right. */
+const CommentsDialog = ({ post, user, author, liked, liking, onLike, onChange, onClose }: CommentsDialogProps) => {
+  const [comments, setComments] = useState<PostComment[]>(post.comments ?? []);
+  const [loading, setLoading] = useState(true);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [removingId, setRemovingId] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // The card can re-render while a request is running: always report against its latest state
+  const latest = useRef({ post, onChange });
+  latest.current = { post, onChange };
+
+  const apply = (next: PostComment[]) => {
+    setComments(next);
+    latest.current.onChange({ ...latest.current.post, comments: next, commentsCount: next.length });
+  };
+
+  useEffect(() => {
+    let active = true;
+    Axios.get<IResponse<FeedPost | null>>(`/posts/${post.id}`)
+      .then((res) => {
+        const fresh = res.data.payload?.comments;
+        if (active && Array.isArray(fresh)) apply(fresh);
+      })
+      .catch((err) => active && setError(apiError(err, "Could not load the comments.")))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [post.id]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    inputRef.current?.focus();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [onClose]);
+
+  const handleSend = (event: React.FormEvent) => {
+    event.preventDefault();
+    const value = text.trim();
+    if (!value || sending) return;
+    setSending(true);
+    setError("");
+    Axios.post<IResponse<PostComment | null>>(`/posts/comment/${post.id}`, { text: value })
+      .then((res) => {
+        const created = res.data.payload;
+        if (!created || typeof created !== "object" || created.id === undefined) {
+          setError(res.data.message || "Could not send your comment. Try again.");
+          return;
+        }
+        setText("");
+        const comment: PostComment = { ...created, content: created.content ?? value, user: created.user ?? user ?? undefined };
+        apply([...comments.filter((item) => item.id !== comment.id), comment]);
+        requestAnimationFrame(() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }));
+      })
+      .catch((err) => setError(apiError(err, "Could not send your comment. Try again.")))
+      .finally(() => {
+        setSending(false);
+        requestAnimationFrame(() => inputRef.current?.focus());
+      });
+  };
+
+  const handleRemove = (comment: PostComment) => {
+    if (!window.confirm("Delete this comment?")) return;
+    setRemovingId(comment.id);
+    setError("");
+    Axios.delete(`/posts/comment/${comment.id}`)
+      .then(() => apply(comments.filter((item) => item.id !== comment.id)))
+      .catch((err) => setError(apiError(err, "Could not delete the comment. Try again.")))
+      .finally(() => setRemovingId(null));
+  };
+
+  const authorName = author ? `${author.name} ${author.surname}`.trim() : "Unknown user";
+  const profileLink = (person?: IUser | null) =>
+    person ? (user && person.id === user.id ? "/profile" : `/profile/${person.id}`) : null;
+  const authorLink = profileLink(author);
+  const ownPost = isOwnPost(post, user);
+  const time = timeAgo(post.createdAt);
+  const likes = likeCount(post);
+
+  return createPortal(
+    <div className="modal-backdrop comments-in" onClick={onClose}>
+      <button type="button" className="icon-btn absolute top-3 right-3 text-white/80 hover:text-white" aria-label="Close" onClick={onClose}>
+        <X className="h-5 w-5" aria-hidden="true" />
+      </button>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Post by ${authorName}`}
+        onClick={(event) => event.stopPropagation()}
+        className={`comments-panel-in flex h-[min(88dvh,44rem)] w-full overflow-hidden rounded-3xl border border-line bg-surface shadow-pop ${
+          post.picture ? "max-w-5xl flex-col md:flex-row" : "max-w-lg flex-col"
+        }`}
+      >
+        {post.picture && (
+          <div className="flex max-h-[34dvh] min-h-0 shrink-0 items-center justify-center bg-black md:max-h-none md:w-[56%]">
+            <img
+              src={mediaUrl(post.picture)}
+              alt={post.title ? `Photo: ${post.title}` : `Photo posted by ${authorName}`}
+              className="h-full w-full object-contain"
+            />
+          </div>
+        )}
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3 sm:px-5">
+            <Avatar src={author?.picture} name={authorName} size="md" />
+            <div className="min-w-0 flex-1">
+              {authorLink ? (
+                <Link to={authorLink} className="block truncate text-[15px] font-semibold text-ink hover:underline">
+                  {authorName}
+                </Link>
+              ) : (
+                <span className="block truncate text-[15px] font-semibold text-ink">{authorName}</span>
+              )}
+              {time && <p className="text-[13px] text-muted">{time}</p>}
+            </div>
+          </header>
+
+          <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+            {post.title && (
+              <div className="border-b border-line pb-4">
+                <PostText text={post.title} />
+              </div>
+            )}
+
+            {comments.length === 0 ? (
+              loading ? (
+                <div className="space-y-4" role="status" aria-label="Loading comments">
+                  {[0, 1, 2].map((index) => (
+                    <div key={index} className="flex gap-3">
+                      <div className="skeleton h-8 w-8 rounded-full" />
+                      <div className="flex-1 space-y-2">
+                        <div className="skeleton h-3 w-28" />
+                        <div className="skeleton h-3 w-3/4" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center px-4 py-10 text-center">
+                  <div className="empty-icon">
+                    <MessageCircle className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <h3 className="font-display text-xl text-ink">No comments yet</h3>
+                  <p className="mt-1 text-sm text-muted">Start the conversation.</p>
+                </div>
+              )
+            ) : (
+              <ul className="space-y-4">
+                {comments.map((comment) => {
+                  const person = comment.user;
+                  const name = person ? `${person.name} ${person.surname}`.trim() : "Unknown user";
+                  const link = profileLink(person);
+                  const when = timeAgo(comment.createdAt);
+                  const canRemove = ownPost || (!!user && person?.id === user.id);
+                  return (
+                    <li key={comment.id} className="group flex items-start gap-3">
+                      <Avatar src={person?.picture} name={name} size="sm" className="mt-0.5 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[15px] break-words whitespace-pre-wrap text-body">
+                          {link ? (
+                            <Link to={link} className="mr-1.5 font-semibold text-ink hover:underline">
+                              {name}
+                            </Link>
+                          ) : (
+                            <span className="mr-1.5 font-semibold text-ink">{name}</span>
+                          )}
+                          {comment.content}
+                        </p>
+                        {when && <p className="mt-0.5 text-xs text-muted">{when}</p>}
+                      </div>
+                      {canRemove && (
+                        <button
+                          type="button"
+                          className="icon-btn -my-1 opacity-60 hover:bg-danger-soft hover:text-danger hover:opacity-100 focus-visible:opacity-100"
+                          aria-label="Delete comment"
+                          title="Delete comment"
+                          disabled={removingId === comment.id}
+                          onClick={() => handleRemove(comment)}
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div className="shrink-0 border-t border-line px-2 py-1.5 sm:px-3">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onLike}
+                disabled={liking}
+                aria-pressed={liked}
+                aria-label={liked ? "Unlike" : "Like"}
+                className={`btn btn-ghost px-3 ${liked ? "text-like hover:text-like" : ""}`}
+              >
+                <Heart className={`h-5 w-5 ${liked ? "fill-like" : ""}`} aria-hidden="true" />
+              </button>
+              <p className="text-sm text-body tabular-nums">
+                <span className="font-semibold text-ink">{likes}</span> {likes === 1 ? "like" : "likes"}
+                <span className="mx-2 text-muted">·</span>
+                <span className="font-semibold text-ink">{comments.length}</span>{" "}
+                {comments.length === 1 ? "comment" : "comments"}
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSend} className="shrink-0 border-t border-line px-4 py-3 sm:px-5">
+            {error && (
+              <p className="field-error mt-0 mb-2" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="flex items-center gap-3">
+              <Avatar src={user?.picture} name="You" size="sm" className="shrink-0" />
+              <label htmlFor={`comment-${post.id}`} className="sr-only">
+                Your comment
+              </label>
+              <input
+                id={`comment-${post.id}`}
+                ref={inputRef}
+                type="text"
+                className="h-11 min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-muted focus:outline-none"
+                placeholder="Add a comment…"
+                autoComplete="off"
+                maxLength={500}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+              />
+              <button
+                type="submit"
+                className="shrink-0 cursor-pointer px-1 text-sm font-semibold text-brand-600 transition-opacity hover:text-brand-700 disabled:cursor-default disabled:opacity-40"
+                disabled={sending || !text.trim()}
+              >
+                {sending ? "Posting…" : "Post"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 };
 

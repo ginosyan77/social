@@ -422,6 +422,12 @@
   .story-progress {
     animation: story-progress linear forwards;
   }
+  .comments-in {
+    animation: fade-in 180ms ease-out both;
+  }
+  .comments-panel-in {
+    animation: story-image-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
   .story-viewer-in {
     animation: fade-in 220ms ease-out both;
   }
@@ -448,5 +454,4 @@
 @keyframes story-seen-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
-}
 }

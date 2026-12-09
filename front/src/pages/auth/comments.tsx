@@ -171,6 +171,7 @@ export const Comment = () => {
             onEdit={() => setEditing(true)}
             onDelete={handleDeletePost}
             deleting={deleting}
+            onComments={() => document.getElementById("comment-text")?.focus()}
           />
 
           <section className="card" aria-labelledby="comments-title">

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ThemeToggle } from "../lib/theme";
 
 /** Monogram in a thin gold ring plus the serif wordmark. */
 export const BrandMark = ({ size = "md" }: { size?: "md" | "lg" }) => (
