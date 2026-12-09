@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useOutletContext } from "react-router-dom";
-import { ArrowLeft, Heart, ImagePlus, Lock, MessageCircle, Pencil } from "lucide-react";
+import { Link, useOutletContext } from "react-router-dom";
+import { Heart, ImagePlus, Lock, MessageCircle, Pencil } from "lucide-react";
 import { IContext, IResponse, IUser } from "../../types";
 import { Axios } from "../../lib/api";
 import { mediaUrl } from "../../lib/helpers/image";
@@ -88,7 +88,6 @@ export const Profile = () => {
   const { user: contextUser } = useOutletContext<IContext>();
   const user = contextUser as ProfileUser;
   const fullName = `${user.name} ${user.surname}`;
-  const navigate = useNavigate();
 
   const [posts, setPosts] = useState<ProfilePost[]>([]);
   const [loading, setLoading] = useState(true);
@@ -110,11 +109,6 @@ export const Profile = () => {
     loadPosts();
   }, []);
 
-  const goBack = () => {
-    if (window.history.state?.idx > 0) navigate(-1);
-    else navigate("/profile/feed");
-  };
-
   const stats = [
     { label: "posts", value: loading || error ? null : posts.length, to: "/profile/posts" },
     { label: "followers", value: user.followers?.length || 0, to: "/profile/followers" },
@@ -123,10 +117,6 @@ export const Profile = () => {
 
   return (
     <div className="page-wide">
-      <button type="button" onClick={goBack} className="btn btn-ghost btn-sm mb-3 -ml-2">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Back
-      </button>
       <section className="card overflow-hidden">
         <ProfileCover cover={user.cover} name={fullName} />
         <div className="px-4 pb-5 sm:px-6 sm:pb-6">
