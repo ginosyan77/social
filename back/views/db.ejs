@@ -36,7 +36,6 @@
           <% columns.forEach(function(c) { %>
               <th><%= c %></th>
           <% }); %>
-          <th>actions</th>
       </tr>
   </thead>
   <tbody>
@@ -45,9 +44,6 @@
               <% columns.forEach(function(c) { %>
                   <td><%= d[c] %></td>
               <% }); %>
-              <td>
-                  <a href="/db/<%=table%>/<%=d.id%>">delete</a>
-              </td>
           </tr>
       <% }); %>
   </tbody>

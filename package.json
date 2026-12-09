@@ -9,6 +9,7 @@
     "db:generate": "pnpm --filter social run db:generate",
     "db:migrate": "pnpm --filter social run db:migrate",
     "db:deploy": "pnpm --filter social run db:deploy",
+    "db:seed": "pnpm --filter social run db:seed",
     "db:studio": "pnpm --filter social run db:studio",
     "build": "pnpm --filter front run build"
   },

@@ -1,4 +1,4 @@
-﻿// Prisma schema for the Social Network database (Neon PostgreSQL).
+// Prisma schema for the Social Network database (Neon PostgreSQL).
 // Mirrors the original SQLite schema from models/init.js: same table and
 // column names, same integer flags (0/1) and unix-second timestamps.
 
