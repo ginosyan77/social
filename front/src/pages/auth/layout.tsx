@@ -42,12 +42,17 @@ const Brand = () => (
 
 const RETRY_DELAY_MS = 3000;
 
+/** Pages fire this event when something changed the sidebar counters (messages read, notifications read). */
+export const COUNTERS_EVENT = "sidebar-counters";
+export const refreshCounters = () => window.dispatchEvent(new Event(COUNTERS_EVENT));
+
 export const Layout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [user, setUser] = useState<IUser | null>(null);
   const [requestCount, setRequestCount] = useState<number>(0);
   const [notificationCount, setNotificationCount] = useState<number>(0);
+  const [messageCount, setMessageCount] = useState<number>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [serverDown, setServerDown] = useState(false);
 
@@ -82,16 +87,28 @@ export const Layout = () => {
     };
   }, []);
 
-  // Refresh the sidebar counters whenever the user moves to another page
+  // Refresh the sidebar counters when the user moves to another page, when a page asks for it
+  // (for example after a conversation was read) and every 30 seconds for new messages
   useEffect(() => {
     if (!user) return;
-    Axios.get<IResponse>("/requests")
-      .then((res) => setRequestCount((res.data.payload as IRequest[])?.length || 0))
-      .catch(() => setRequestCount(0));
-
-    Axios.get<IResponse<number>>("/notifications/unread-count")
-      .then((res) => setNotificationCount(res.data.payload || 0))
-      .catch(() => setNotificationCount(0));
+    const refresh = () => {
+      Axios.get<IResponse>("/requests")
+        .then((res) => setRequestCount((res.data.payload as IRequest[])?.length || 0))
+        .catch(() => setRequestCount(0));
+      Axios.get<IResponse<number>>("/notifications/unread-count")
+        .then((res) => setNotificationCount(res.data.payload || 0))
+        .catch(() => setNotificationCount(0));
+      Axios.get<IResponse<number>>("/messages/unread-count")
+        .then((res) => setMessageCount(Number(res.data.payload) || 0))
+        .catch(() => setMessageCount(0));
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener(COUNTERS_EVENT, refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(COUNTERS_EVENT, refresh);
+    };
   }, [user?.id, location.pathname]);
 
   useEffect(() => {
@@ -117,7 +134,7 @@ export const Layout = () => {
     {
       title: "Social",
       items: [
-        { to: "/profile/messages", icon: MessageCircle, label: "Messages" },
+        { to: "/profile/messages", icon: MessageCircle, label: "Messages", badge: messageCount },
         { to: "/profile/notifications", icon: Bell, label: "Notifications", badge: notificationCount },
         { to: "/profile/activity", icon: Activity, label: "Activity" },
         { to: "/profile/requests", icon: UserPlus, label: "Requests", badge: requestCount },

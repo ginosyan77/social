@@ -590,6 +590,19 @@ router.patch('/messages/read/:otherUserId', authMiddleware, h(messageController.
 
 /**
  * @swagger
+ * /messages/unread-count:
+ *   get:
+ *     summary: Number of unread messages for the current user
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:number}</code>
+ */
+router.get('/messages/unread-count', authMiddleware, h(messageController.getUnreadCount))
+
+/**
+ * @swagger
  * /activity:
  *   get:
  *     summary: Gets activity feed from followed users

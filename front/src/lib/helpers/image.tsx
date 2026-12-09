@@ -11,10 +11,20 @@ export const mediaUrl = (src?: string | null): string => {
     return import.meta.env.VITE_BASE + src
 }
 
-export const Image: React.FC<ImageProps> = ({src, ...rest}) => {
+/** <img> for API pictures: a picture that fails to load is replaced by the default one. */
+export const Image: React.FC<ImageProps> = ({src, onError, ...rest}) => {
     return (
         <img
             src={mediaUrl(src)}
+            onError={(event) => {
+                const fallback = import.meta.env.VITE_DEFAULT_PIC
+                const img = event.currentTarget
+                if (fallback && img.src !== fallback && !img.dataset.fallback) {
+                    img.dataset.fallback = '1'
+                    img.src = fallback
+                }
+                onError?.(event)
+            }}
             {...rest}
         />
     )

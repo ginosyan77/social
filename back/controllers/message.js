@@ -1,5 +1,5 @@
 import prisma from '../lib/prisma.js'
-import { publicUser, toId } from '../lib/helpers.js'
+import { publicUser, toId, getBlockedIds } from '../lib/helpers.js'
 
 const withPeople = {
     sender: { select: publicUser },
@@ -98,6 +98,15 @@ class MessageController {
             })
         }
         return res.send({ status: 'ok' })
+    }
+
+    /** Unread messages sent to the current user (people they blocked or who blocked them are left out). */
+    async getUnreadCount(req, res) {
+        const blockedIds = await getBlockedIds(req.user.id)
+        const count = await prisma.message.count({
+            where: { receiverId: req.user.id, read: 0, senderId: { notIn: blockedIds } },
+        })
+        return res.send({ status: 'ok', payload: count })
     }
 }
 

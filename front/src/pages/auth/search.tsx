@@ -24,6 +24,30 @@ interface SearchResults {
   hashtags: string[];
 }
 
+/** A person suggested on the empty search page */
+type Suggestion = IUser & {
+  followersCount?: number;
+  postsCount?: number;
+  mutualCount?: number;
+  mutuals?: Pick<IUser, "id" | "name" | "surname" | "picture">[];
+  followsYou?: boolean;
+};
+
+interface ExplorePost {
+  id: number;
+  title?: string | null;
+  picture: string;
+  author?: Pick<IUser, "id" | "name" | "surname" | "picture">;
+  likesCount: number;
+  commentsCount: number;
+}
+
+interface DiscoverData {
+  people: Suggestion[];
+  posts: ExplorePost[];
+  hashtags: { tag: string; count: number }[];
+}
+
 const EMPTY: SearchResults = { users: [], posts: [], hashtags: [] };
 
 const TABS: { type: SearchType; label: string }[] = [
@@ -44,6 +68,22 @@ export const Search = () => {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [actionError, setActionError] = useState("");
+  const [discover, setDiscover] = useState<DiscoverData | null>(null);
+  const [discoverFailed, setDiscoverFailed] = useState(false);
+  const [dismissed, setDismissed] = useState<number[]>([]);
+
+  useEffect(() => {
+    Axios.get<IResponse<Partial<DiscoverData>>>("/discover")
+      .then((res) => {
+        const payload = res.data.payload || {};
+        setDiscover({
+          people: Array.isArray(payload.people) ? payload.people : [],
+          posts: Array.isArray(payload.posts) ? payload.posts : [],
+          hashtags: Array.isArray(payload.hashtags) ? payload.hashtags : [],
+        });
+      })
+      .catch(() => setDiscoverFailed(true));
+  }, []);
 
   useEffect(() => {
     if (!searchText) {
@@ -96,12 +136,10 @@ export const Search = () => {
       }
       const nowFollowing = res.data.message === "following";
       const nowRequested = res.data.message === "requested";
-      setResults((prev) => ({
-        ...prev,
-        users: prev.users.map((item) =>
-          item.id === target.id ? { ...item, isYouFollowing: nowFollowing, requested: nowRequested } : item
-        ),
-      }));
+      const update = <T extends IUser>(item: T): T =>
+        item.id === target.id ? { ...item, isYouFollowing: nowFollowing, requested: nowRequested } : item;
+      setResults((prev) => ({ ...prev, users: prev.users.map(update) }));
+      setDiscover((prev) => (prev ? { ...prev, people: prev.people.map(update) } : prev));
       const others = (me.following || []).filter((item) => item.id !== target.id);
       setUser({ ...me, following: nowFollowing ? [...others, target] : others });
     } catch {
@@ -183,11 +221,26 @@ export const Search = () => {
         )}
 
         {!text.trim() ? (
-          <EmptyState
-            icon={SearchIcon}
-            title="Search the network"
-            description="Type a name, a word from a post or a hashtag to get started."
-          />
+          !discover ? (
+            discoverFailed ? (
+              <EmptyState
+                icon={SearchIcon}
+                title="Search the network"
+                description="Type a name, a word from a post or a hashtag to get started."
+              />
+            ) : (
+              <DiscoverSkeleton />
+            )
+          ) : (
+            <Discover
+              data={discover}
+              hidden={dismissed}
+              busyId={busyId}
+              onFollow={handleFollow}
+              onDismiss={(id) => setDismissed((list) => [...list, id])}
+              onTag={(tag) => setText(`#${tag}`)}
+            />
+          )
         ) : pending ? (
           <Loader label="Searching" />
         ) : error ? (
@@ -359,5 +412,220 @@ export const Search = () => {
         )}
       </div>
     </div>
+  );
+};
+
+const DiscoverSkeleton = () => (
+  <div className="space-y-8" role="status" aria-label="Loading suggestions">
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="card flex flex-col items-center gap-3 p-5">
+          <div className="skeleton h-20 w-20 rounded-full" />
+          <div className="skeleton h-3.5 w-24" />
+          <div className="skeleton h-3 w-32" />
+          <div className="skeleton h-9 w-full rounded-full" />
+        </div>
+      ))}
+    </div>
+    <div className="grid grid-cols-3 gap-2">
+      {Array.from({ length: 6 }, (_, index) => (
+        <div key={index} className="skeleton aspect-square rounded-2xl" />
+      ))}
+    </div>
+  </div>
+);
+
+interface DiscoverProps {
+  data: DiscoverData;
+  hidden: number[];
+  busyId: number | null;
+  onFollow: (person: IUser) => void;
+  onDismiss: (id: number) => void;
+  onTag: (tag: string) => void;
+}
+
+/** Shown before the first query: people you may know, popular hashtags and photos to explore. */
+const Discover = ({ data, hidden, busyId, onFollow, onDismiss, onTag }: DiscoverProps) => {
+  const people = data.people.filter((person) => !hidden.includes(person.id));
+  const nothing = people.length === 0 && data.posts.length === 0 && data.hashtags.length === 0;
+
+  if (nothing) {
+    return (
+      <EmptyState
+        icon={SearchIcon}
+        title="Search the network"
+        description="Type a name, a word from a post or a hashtag to get started."
+      />
+    );
+  }
+
+  return (
+    <>
+      {people.length > 0 && (
+        <section aria-labelledby="discover-people-title">
+          <div className="mb-4 flex items-baseline justify-between gap-3">
+            <div>
+              <p className="eyebrow">Suggested for you</p>
+              <h2 id="discover-people-title" className="section-title mt-1">
+                People you may know
+              </h2>
+            </div>
+            <p className="hidden text-[13px] text-muted sm:block">Do you know them? Follow to see their posts.</p>
+          </div>
+          <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {people.map((person) => {
+              const fullName = `${person.name} ${person.surname}`.trim();
+              const following = !!person.isYouFollowing;
+              const requested = !following && !!person.requested;
+              const mutuals = person.mutuals ?? [];
+              const mutualCount = person.mutualCount ?? 0;
+              const reason =
+                mutualCount > 0 && mutuals[0]
+                  ? `${mutuals[0].name}${mutualCount > 1 ? ` + ${mutualCount - 1}` : ""} follow${mutualCount > 1 ? "" : "s"}`
+                  : person.followsYou || person.isFollowingYou
+                    ? "Follows you"
+                    : person.followersCount
+                      ? `${person.followersCount} ${person.followersCount === 1 ? "follower" : "followers"}`
+                      : "New here";
+              return (
+                <li key={person.id} className="card relative flex flex-col items-center px-4 pt-6 pb-4 text-center">
+                  <button
+                    type="button"
+                    className="icon-btn absolute top-1.5 right-1.5 text-faint"
+                    aria-label={`Hide ${fullName}`}
+                    title="Not interested"
+                    onClick={() => onDismiss(person.id)}
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <Link to={`/profile/${person.id}`} className="story-ring rounded-full p-[2px]" aria-label={fullName}>
+                    <span className="block rounded-full bg-surface p-[3px]">
+                      <Avatar src={person.picture} name={fullName} size="xl" className="h-20 w-20 ring-0" />
+                    </span>
+                  </Link>
+                  <Link
+                    to={`/profile/${person.id}`}
+                    className="mt-3 block max-w-full truncate text-[15px] font-semibold text-ink hover:underline"
+                  >
+                    {fullName}
+                  </Link>
+                  <div className="mt-1.5 flex min-h-6 w-full min-w-0 items-center justify-center gap-2">
+                    {mutuals.length > 0 && (
+                      <span className="flex shrink-0 -space-x-2">
+                        {mutuals.slice(0, 2).map((mutual) => (
+                          <Avatar
+                            key={mutual.id}
+                            src={mutual.picture}
+                            name={mutual.name}
+                            size="xs"
+                            className="h-5 w-5 ring-2 ring-surface"
+                          />
+                        ))}
+                      </span>
+                    )}
+                    <span className="min-w-0 truncate text-[13px] text-muted" title={reason}>
+                      {reason}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onFollow(person)}
+                    disabled={busyId !== null}
+                    className={`btn btn-sm mt-4 w-full ${following || requested ? "btn-secondary" : "btn-primary"}`}
+                  >
+                    {following ? (
+                      <>
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                        Following
+                      </>
+                    ) : requested ? (
+                      <>
+                        <Clock className="h-4 w-4" aria-hidden="true" />
+                        Requested
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="h-4 w-4" aria-hidden="true" />
+                        {person.followsYou || person.isFollowingYou ? "Follow back" : "Follow"}
+                      </>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {data.hashtags.length > 0 && (
+        <section aria-labelledby="discover-tags-title">
+          <h2 id="discover-tags-title" className="section-title mb-3">
+            Popular right now
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {data.hashtags.map(({ tag, count }) => {
+              const name = tag.replace(/^#+/, "");
+              return (
+                <button key={tag} type="button" className="chip h-10 cursor-pointer px-3.5" onClick={() => onTag(name)}>
+                  <Hash className="h-3.5 w-3.5" aria-hidden="true" />
+                  {name}
+                  <span className="text-xs text-muted tabular-nums">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {data.posts.length > 0 && (
+        <section aria-labelledby="discover-explore-title">
+          <h2 id="discover-explore-title" className="section-title mb-3">
+            Explore
+          </h2>
+          <ul className="grid grid-flow-dense grid-cols-3 gap-2 sm:gap-3">
+            {data.posts.map((post, index) => {
+              const authorName = post.author ? `${post.author.name} ${post.author.surname}`.trim() : "";
+              // Every sixth photo is a large tile, alternating sides, like an explore mosaic
+              const large = index % 6 === 0;
+              return (
+                <li key={post.id} className={large ? "col-span-2 row-span-2" : ""}>
+                  <Link
+                    to={`/profile/comment/${post.id}`}
+                    className="group relative block aspect-square overflow-hidden rounded-2xl border border-line bg-subtle"
+                    aria-label={`Post by ${authorName}: ${post.title || "photo"}`}
+                  >
+                    <img
+                      src={mediaUrl(post.picture)}
+                      alt=""
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <span
+                      className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/80 via-black/10 to-transparent p-3 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+                      aria-hidden="true"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Avatar src={post.author?.picture} name={authorName} size="xs" />
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">{authorName}</span>
+                      </span>
+                      <span className="mt-1.5 flex items-center gap-4 text-[13px] font-medium text-white">
+                        <span className="inline-flex items-center gap-1">
+                          <Heart className="h-4 w-4 fill-white" />
+                          {post.likesCount}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MessageCircle className="h-4 w-4 fill-white" />
+                          {post.commentsCount}
+                        </span>
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </>
   );
 };

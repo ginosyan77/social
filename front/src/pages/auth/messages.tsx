@@ -4,6 +4,7 @@ import axios from "axios";
 import { ArrowLeft, Check, CheckCheck, MessageCircle, Plus, Search, Send, Users, X } from "lucide-react";
 import { Axios } from "../../lib/api";
 import { IContext, IResponse, IUser } from "../../types";
+import { refreshCounters } from "./layout";
 import { Avatar, EmptyState, Loader, PageHeader, timeAgo } from "../../components/ui";
 
 interface IMessage {
@@ -238,6 +239,7 @@ export const Messages = () => {
     Axios.patch(`/messages/read/${id}`)
       .then(() => {
         setConversations((prev) => prev.map((c) => (c.user.id === id ? { ...c, unreadCount: 0 } : c)));
+        refreshCounters();
       })
       .catch(() => undefined);
   }, [activeUser?.id]);
