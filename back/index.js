@@ -86,7 +86,10 @@ app.use((req, res) => {
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
-    const message = err.code === 'LIMIT_FILE_SIZE' ? 'The picture is too large (8 MB maximum).' : 'The upload failed: ' + err.message
+    const message =
+      err.code === 'LIMIT_FILE_SIZE' ? 'The picture is too large (8 MB maximum).'
+      : err.code === 'LIMIT_UNEXPECTED_FILE' && err.field === 'photos' ? 'A post can have at most 10 photos.'
+      : 'The upload failed: ' + err.message
     return res.status(400).json({ status: 'error', message })
   }
   if (err.status && err.status < 500) {
