@@ -5,6 +5,7 @@ import { Axios } from "../../lib/api";
 import { IResponse } from "../../types";
 import { mediaUrl } from "../../lib/helpers/image";
 import { Avatar, EmptyState, Loader, PageHeader, timeAgo } from "../../components/ui";
+import { plainText } from "../../lib/mentions";
 
 type ActivityFilter = "all" | "likes" | "comments" | "follows" | "reposts";
 type ActivityKind = "like" | "comment" | "follow" | "repost";
@@ -175,12 +176,12 @@ export const ActivityFeed = () => {
                     </span>
                     {activity.comment?.content && (
                       <span className="mt-0.5 line-clamp-2 block text-sm break-words text-muted">
-                        “{activity.comment.content}”
+                        “{plainText(activity.comment.content)}”
                       </span>
                     )}
                     {!activity.comment?.content && activity.post?.title && (
                       <span className="mt-0.5 line-clamp-1 block text-sm break-words text-muted">
-                        {activity.post.title}
+                        {plainText(activity.post.title)}
                       </span>
                     )}
                     <span className="mt-0.5 block text-[13px] text-faint">{timeAgo(activity.createdAt)}</span>

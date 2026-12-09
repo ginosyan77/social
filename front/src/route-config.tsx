@@ -22,6 +22,7 @@ import { Trending } from "./pages/auth/trending";
 import { ActivityFeed } from "./pages/auth/activity";
 import { Stories } from "./pages/auth/stories";
 import { Messages } from "./pages/auth/messages";
+import { Saved } from "./pages/auth/saved";
 
 export const router = createBrowserRouter([
   {
@@ -52,6 +53,7 @@ export const router = createBrowserRouter([
       { path: "activity", element: <ActivityFeed /> },
       { path: "stories", element: <Stories /> },
       { path: "messages", element: <Messages /> },
+      { path: "saved", element: <Saved /> },
       
       { path: "followers", element: <Followers/>},
       { path: "followings", element: <Followings/>},

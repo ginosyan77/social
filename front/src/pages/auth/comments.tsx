@@ -4,6 +4,7 @@ import { ArrowLeft, FileQuestion, MessageCircle, Trash2 } from "lucide-react";
 import { Axios } from "../../lib/api";
 import { IContext, IResponse } from "../../types";
 import { Avatar, EmptyState, PageHeader, timeAgo } from "../../components/ui";
+import { MentionInput, RichText, useMentionField } from "../../lib/mentions";
 import {
   EditPostModal,
   ErrorBanner,
@@ -25,7 +26,7 @@ export const Comment = () => {
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
 
-  const [text, setText] = useState("");
+  const field = useMentionField();
   const [sending, setSending] = useState(false);
   const [commentError, setCommentError] = useState("");
   const [removingId, setRemovingId] = useState<number | null>(null);
@@ -55,7 +56,7 @@ export const Comment = () => {
 
   useEffect(() => {
     setPost(null);
-    setText("");
+    field.reset();
     setCommentError("");
     setActionError("");
     fetchPost();
@@ -69,13 +70,13 @@ export const Comment = () => {
 
   const handleComment = (event: React.FormEvent) => {
     event.preventDefault();
-    const value = text.trim();
+    const value = field.value();
     if (!post || !value || sending) return;
     setSending(true);
     setCommentError("");
     Axios.post<IResponse<PostComment | null>>(`/posts/comment/${post.id}`, { text: value })
       .then((res) => {
-        setText("");
+        field.reset();
         const created = res.data.payload;
         if (created && typeof created === "object" && created.id !== undefined) {
           const comment: PostComment = {
@@ -193,17 +194,14 @@ export const Comment = () => {
                     Your comment
                   </label>
                   <div className="flex gap-2">
-                    <input
+                    <MentionInput
+                      field={field}
                       id="comment-text"
-                      type="text"
                       className={`input h-10 ${commentError ? "input-error" : ""}`}
-                      placeholder="Write a comment"
-                      autoComplete="off"
-                      value={text}
-                      onChange={(event) => setText(event.target.value)}
+                      placeholder="Write a comment, type @ to mention someone"
                       disabled={sending}
                     />
-                    <button type="submit" className="btn btn-primary" disabled={sending || !text.trim()}>
+                    <button type="submit" className="btn btn-primary" disabled={sending || !field.text.trim()}>
                       {sending ? "Sending…" : "Send"}
                     </button>
                   </div>
@@ -255,7 +253,7 @@ export const Comment = () => {
                           {time && <span className="shrink-0 text-[13px] text-muted">{time}</span>}
                         </div>
                         <p className="mt-0.5 text-[15px] break-words whitespace-pre-wrap text-body">
-                          {comment.content}
+                          <RichText text={comment.content} />
                         </p>
                       </div>
                       {canRemove && (

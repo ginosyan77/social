@@ -6,6 +6,7 @@ import { Axios } from "../../lib/api";
 import { mediaUrl } from "../../lib/helpers/image";
 import { useDebounce } from "../../lib/hooks/useDebounce";
 import { Avatar, EmptyState, Loader, PageHeader } from "../../components/ui";
+import { plainText } from "../../lib/mentions";
 
 type SearchType = "all" | "users" | "posts" | "hashtags";
 
@@ -363,7 +364,7 @@ export const Search = () => {
                             <p
                               className={`text-[15px] break-words text-body ${post.picture ? "line-clamp-2" : "line-clamp-5"}`}
                             >
-                              {post.title || "Untitled post"}
+                              {plainText(post.title) || "Untitled post"}
                             </p>
                             <div className="mt-auto flex items-center gap-4 text-[13px] text-muted">
                               <span className="inline-flex items-center gap-1">

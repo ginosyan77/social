@@ -29,7 +29,7 @@ const SECTIONS: Section[] = [
     to: "accountPrivacy",
     icon: ShieldCheck,
     label: "Privacy & blocking",
-    description: "Make your account private and manage blocked people.",
+    description: "Make your account private, choose read receipts and manage blocked people.",
   },
 ];
 

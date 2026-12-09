@@ -9,6 +9,7 @@ import { ThemeToggle } from "../../lib/theme";
 import {
   Activity,
   Bell,
+  Bookmark,
   CircleUserRound,
   Flame,
   GalleryVerticalEnd,
@@ -151,6 +152,7 @@ export const Layout = () => {
           alsoActiveOn: ["/profile/followers", "/profile/followings"],
         },
         { to: "/profile/posts", icon: GalleryVerticalEnd, label: "Posts" },
+        { to: "/profile/saved", icon: Bookmark, label: "Saved" },
         { to: "/profile/settings", icon: Settings, label: "Settings" },
       ],
     },

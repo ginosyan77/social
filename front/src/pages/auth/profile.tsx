@@ -5,6 +5,7 @@ import { IContext, IResponse, IUser } from "../../types";
 import { Axios } from "../../lib/api";
 import { mediaUrl } from "../../lib/helpers/image";
 import { Avatar, EmptyState } from "../../components/ui";
+import { plainText } from "../../lib/mentions";
 
 /** Fields the API sends for a profile that are not part of the shared IUser type. */
 export type ProfileUser = Omit<IUser, "login" | "password" | "picture"> & {
@@ -56,7 +57,7 @@ export const PostGrid = ({ posts }: { posts: ProfilePost[] }) => (
               />
             ) : (
               <span className="flex h-full w-full items-center justify-center p-4 text-center">
-                <span className="line-clamp-5 text-sm break-words text-body">{post.title || "Untitled post"}</span>
+                <span className="line-clamp-5 text-sm break-words text-body">{plainText(post.title) || "Untitled post"}</span>
               </span>
             )}
             <span className="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-scrim/60 px-3 py-2 text-[13px] font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">

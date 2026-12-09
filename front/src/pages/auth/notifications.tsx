@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Bell, CheckCheck, Heart, MessageCircle, Repeat2, UserPlus, type LucideIcon } from "lucide-react";
+import { AtSign, Bell, CheckCheck, Heart, MessageCircle, Repeat2, UserPlus, type LucideIcon } from "lucide-react";
+import { plainText } from "../../lib/mentions";
 import { Axios } from "../../lib/api";
 import { IResponse } from "../../types";
 import { mediaUrl } from "../../lib/helpers/image";
 import { refreshCounters } from "./layout";
 import { Avatar, EmptyState, Loader, PageHeader, timeAgo } from "../../components/ui";
 
-type NotificationKind = "like" | "comment" | "follow" | "repost";
+type NotificationKind = "like" | "comment" | "follow" | "repost" | "mention";
 type Filter = "all" | "unread";
 
 interface INotification {
@@ -27,6 +28,7 @@ const KIND: Record<NotificationKind, { icon: LucideIcon; className: string; text
   comment: { icon: MessageCircle, className: "bg-brand-600 text-on-brand", text: "commented on your post" },
   follow: { icon: UserPlus, className: "bg-ink text-canvas", text: "started following you" },
   repost: { icon: Repeat2, className: "bg-success text-canvas", text: "reposted your post" },
+  mention: { icon: AtSign, className: "bg-brand-600 text-on-brand", text: "mentioned you" },
 };
 
 export const Notifications = () => {
@@ -101,7 +103,7 @@ export const Notifications = () => {
       <PageHeader
         title="Notifications"
         subtitle={
-          loading || error ? "Likes, comments and new followers" : unreadCount > 0 ? `${unreadCount} unread` : "You're all caught up"
+          loading || error ? "Likes, comments, mentions and new followers" : unreadCount > 0 ? `${unreadCount} unread` : "You're all caught up"
         }
         actions={
           unreadCount > 0 ? (
@@ -166,7 +168,7 @@ export const Notifications = () => {
           <EmptyState
             icon={Bell}
             title="No notifications yet"
-            description="When someone likes, comments on or reposts your posts, or follows you, you'll see it here."
+            description="When someone likes, comments on or reposts your posts, mentions you or follows you, you'll see it here."
           />
         )
       ) : (
@@ -203,7 +205,7 @@ export const Notifications = () => {
                     </span>
                     {notification.post?.title && (
                       <span className="mt-0.5 line-clamp-1 block text-sm break-words text-muted">
-                        {notification.post.title}
+                        {plainText(notification.post.title)}
                       </span>
                     )}
                     <span className="mt-0.5 block text-[13px] text-faint">{timeAgo(notification.createdAt)}</span>

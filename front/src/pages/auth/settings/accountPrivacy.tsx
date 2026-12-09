@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
-import { Globe, Lock, UserX } from "lucide-react";
+import { CheckCheck, Globe, Lock, UserX } from "lucide-react";
 import { Axios } from "../../../lib/api";
 import { IContext, IResponse, IUser } from "../../../types";
 import { Avatar, EmptyState, Loader } from "../../../components/ui";
@@ -31,6 +31,11 @@ const AccountPrivacy: React.FC = () => {
   const [isPrivate, setIsPrivate] = useState<boolean>(Number(current.isPrivate) === 1);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
+
+  // Read receipts are on unless the user turned them off
+  const [receipts, setReceipts] = useState<boolean>(current.readReceipts !== 0);
+  const [savingReceipts, setSavingReceipts] = useState(false);
+  const [receiptsStatus, setReceiptsStatus] = useState<Status | null>(null);
 
   const [blocked, setBlocked] = useState<IUser[]>([]);
   const [blockedLoading, setBlockedLoading] = useState(true);
@@ -74,6 +79,26 @@ const AccountPrivacy: React.FC = () => {
         setStatus({ type: "error", text: errorMessage(err, "Could not update your privacy setting. Try again.") }),
       )
       .finally(() => setSaving(false));
+  };
+
+  const toggleReceipts = () => {
+    if (savingReceipts) return;
+    setSavingReceipts(true);
+    setReceiptsStatus(null);
+    Axios.patch<IResponse<number>>("/account/read-receipts")
+      .then((res) => {
+        const next = Number(res.data.payload) === 1;
+        setReceipts(next);
+        setUser({ ...user, readReceipts: next ? 1 : 0 });
+        setReceiptsStatus({
+          type: "success",
+          text: next ? "Read receipts are on." : "Read receipts are off.",
+        });
+      })
+      .catch((err) =>
+        setReceiptsStatus({ type: "error", text: errorMessage(err, "Could not update read receipts. Try again.") }),
+      )
+      .finally(() => setSavingReceipts(false));
   };
 
   const unblock = (person: IUser) => {
@@ -137,6 +162,58 @@ const AccountPrivacy: React.FC = () => {
           role={status.type === "error" ? "alert" : "status"}
         >
           {status.text}
+        </div>
+      )}
+
+      <div className="divider my-6" />
+
+      <h2 className="section-title">Messages</h2>
+      <p className="mt-1 text-sm text-muted">Decide what people you chat with can see.</p>
+
+      <div className="mt-4 flex items-center gap-4 rounded-xl border border-line p-4">
+        <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-subtle text-muted sm:flex">
+          <CheckCheck className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p id="receipts-label" className="text-sm font-semibold text-ink">
+            Read receipts
+          </p>
+          <p id="receipts-description" className="mt-0.5 text-[13px] text-muted">
+            {receipts
+              ? "People see when you have read their messages, and you see when they have read yours."
+              : "Nobody sees when you read their messages. You also won't see when others read yours."}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={receipts}
+          aria-labelledby="receipts-label"
+          aria-describedby="receipts-description"
+          onClick={toggleReceipts}
+          disabled={savingReceipts}
+          className="inline-flex h-10 w-14 shrink-0 items-center justify-center rounded-full disabled:opacity-50"
+        >
+          <span
+            className={`relative block h-7 w-12 rounded-full transition-colors duration-150 ${
+              receipts ? "bg-brand-600" : "bg-line-strong"
+            }`}
+          >
+            <span
+              className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-surface shadow-sm transition-transform duration-150 ${
+                receipts ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </span>
+        </button>
+      </div>
+
+      {receiptsStatus && (
+        <div
+          className={`alert mt-4 ${receiptsStatus.type === "success" ? "alert-success" : "alert-error"}`}
+          role={receiptsStatus.type === "error" ? "alert" : "status"}
+        >
+          {receiptsStatus.text}
         </div>
       )}
 

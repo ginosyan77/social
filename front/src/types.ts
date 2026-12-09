@@ -10,6 +10,8 @@ export interface IUser {
     isYouFollowing?: boolean;
     isFollowingYou?: boolean;  
     requested?: boolean;
+    /** Own account only: 1 when people you chat with see that you read their messages */
+    readReceipts?: number;
 }
 
 export type IAccount = Omit<IUser, 'password' | 'login'> & {
