@@ -12,7 +12,7 @@ Run these from the repository root:
 | `pnpm db:generate` | Regenerates the Prisma client (`back/generated/prisma`). Also runs after `pnpm install`. |
 | `pnpm db:seed` | Fills the database with demo data (`back/prisma/seed.js`). Safe to run again. |
 | `pnpm db:studio` | Opens Prisma Studio to browse and edit data. |
-| `pnpm --filter social run test:api` | Checks every API endpoint against the running server. |
+| `pnpm db:seed:rich` | Adds a lot more demo data (run after `pnpm db:seed`): a full account for the project owner and extra posts, stories and reactions for everybody. Safe to run again. |
 
 ## Demo data
 
@@ -26,12 +26,18 @@ never deleted.
 
 Demo stories are created with a 30-day lifetime. Run the seed again to refresh them.
 
-## API test
+## Tests
 
-`scripts/api-smoke-test.js` signs up two temporary accounts, exercises every endpoint (auth,
-posts, likes, comments, reposts, follows, private accounts and requests, notifications, search,
-hashtags, trending, activity, messages, stories, uploads, settings, report, block) and deletes
-the temporary accounts and their uploads when it finishes.
+The tests live in `tests/` in the repository root and run with Jest against the running site
+(start it first with `pnpm dev`):
+
+| Command | What it does |
+| --- | --- |
+| `pnpm test` | Everything below. |
+| `pnpm test:api` | `tests/api`: every API endpoint (auth, posts, likes, comments, reposts, follows, private accounts and requests, notifications, search, discover, hashtags, trending, activity, messages, stories with durations and views, uploads, settings, report, block). |
+| `pnpm test:e2e` | `tests/e2e`: the site in headless Chrome. A new person signs up through the form and uses every page and feature. Needs Chrome (set `CHROME_PATH` if it is not in the usual place). |
+
+Both suites create temporary accounts and delete them, with their uploads, when they finish.
 
 ## Other scripts
 

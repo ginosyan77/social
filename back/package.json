@@ -3,8 +3,6 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "node scripts/api-smoke-test.js",
-    "test:api": "node scripts/api-smoke-test.js",
     "dev": "nodemon --ignore public/ --ignore prisma/ index.js",
     "start": "node index.js",
     "postinstall": "node scripts/generate-client.js",
