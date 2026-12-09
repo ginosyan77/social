@@ -9,7 +9,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient } from '../generated/prisma/index.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const sqlite = new Database(path.join(here, '..', 'social.db'), { readonly: true })

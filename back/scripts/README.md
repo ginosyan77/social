@@ -1,104 +1,42 @@
-# Database Population Scripts
+# Backend scripts
 
-Այս script-ները օգնում են database-ը լցնել թեստային տվյալներով:
+The database is PostgreSQL (Neon), accessed through Prisma. Connection strings live in the
+project-wide `.env` in the repository root (`DATABASE_URL`, `DIRECT_URL`).
 
-## Script-ներ
+Run these from the repository root:
 
-### 1. `populate-test-data.js`
-Ստեղծում է թեստային օգտատերեր և նրանց գործողությունները:
-- Ստեղծում է 8 թեստային օգտատեր
-- Նրանք հետևում են ձեզ
-- Նրանք ստեղծում են գրառումներ
-- Նրանք ստեղծում են stories
-- Նրանք ուղարկում են հաղորդագրություններ
+| Command | What it does |
+| --- | --- |
+| `pnpm db:deploy` | Applies all migrations from `back/prisma/migrations` to the database. |
+| `pnpm db:migrate` | Creates a new migration after you change `back/prisma/schema.prisma` (development). |
+| `pnpm db:generate` | Regenerates the Prisma client (`back/generated/prisma`). Also runs after `pnpm install`. |
+| `pnpm db:seed` | Fills the database with demo data (`back/prisma/seed.js`). Safe to run again. |
+| `pnpm db:studio` | Opens Prisma Studio to browse and edit data. |
+| `pnpm --filter social run test:api` | Checks every API endpoint against the running server. |
 
-**Օգտագործում:**
-```bash
-npm run populate
-# կամ
-node scripts/populate-test-data.js [user-id]
-```
+## Demo data
 
-### 2. `add-user-posts.js`
-Ավելացնում է գրառումներ ձեր համար և ստեղծում է գործողություններ:
-- Ստեղծում է 5 գրառում ձեր համար
-- Ավելացնում է likes, comments, reposts
+`pnpm db:seed` creates 14 demo accounts with posts, likes, comments, reposts, follows, follow
+requests, stories, messages and notifications, and connects every existing account to them, so
+no page of the site is empty. Running it again replaces the demo accounts; real accounts are
+never deleted.
 
-**Օգտագործում:**
-```bash
-npm run add-posts
-# կամ
-node scripts/add-user-posts.js
-```
+- Main demo account: `alex` / `demo1234`
+- Other demo accounts (for example `mariam.sargsyan`): password `password123`
 
-### 3. `add-requests-sessions.js`
-Ավելացնում է follow requests և sessions:
-- Ստեղծում է private օգտատերեր
-- Ստեղծում է follow requests
-- Ստեղծում է sessions բոլոր օգտատերերի համար
+Demo stories are created with a 30-day lifetime. Run the seed again to refresh them.
 
-**Օգտագործում:**
-```bash
-npm run add-requests
-# կամ
-node scripts/add-requests-sessions.js
-```
+## API test
 
-### 4. `add-user-follows.js`
-Ավելացնում է follow-ներ, որտեղ հիմնական օգտատերը հետևում է թեստային օգտատերերին:
-- Հիմնական օգտատերը հետևում է public օգտատերերին
-- Private օգտատերերին ուղարկվում են follow requests
+`scripts/api-smoke-test.js` signs up two temporary accounts, exercises every endpoint (auth,
+posts, likes, comments, reposts, follows, private accounts and requests, notifications, search,
+hashtags, trending, activity, messages, stories, uploads, settings, report, block) and deletes
+the temporary accounts and their uploads when it finishes.
 
-**Օգտագործում:**
-```bash
-npm run add-follows
-# կամ
-node scripts/add-user-follows.js
-```
+## Other scripts
 
-### 5. `show-database-summary.js`
-Ցույց է տալիս database-ի summary:
-- Ցույց է տալիս բոլոր աղյուսակների տվյալների քանակը
-
-**Օգտագործում:**
-```bash
-npm run summary
-# կամ
-node scripts/show-database-summary.js
-```
-
-## Ամբողջական Setup
-
-Բոլոր script-ները աշխատեցնելու համար:
-
-```bash
-cd back
-npm run populate      # Ստեղծում է օգտատերեր և նրանց գործողությունները
-npm run add-posts      # Ավելացնում է ձեր գրառումները
-npm run add-requests   # Ավելացնում է requests և sessions
-npm run add-follows    # Ավելացնում է follow-ներ (դուք հետևում եք մյուսներին)
-npm run summary        # Ցույց է տալիս summary
-```
-
-## Database Tables
-
-Script-ները լցնում են հետևյալ աղյուսակները:
-
-- ✅ **users** - օգտատերեր
-- ✅ **SESSION** - sessions
-- ✅ **posts** - գրառումներ
-- ✅ **comments** - մեկնաբանություններ
-- ✅ **likes** - likes
-- ✅ **follows** - հետևումներ
-- ✅ **requests** - follow requests
-- ✅ **notifications** - notifications
-- ✅ **reposts** - reposts
-- ✅ **stories** - stories
-- ✅ **messages** - հաղորդագրություններ
-
-## Նշումներ
-
-- Script-ները կարող են աշխատեցնել մի քանի անգամ - նրանք ստուգում են, արդյոք տվյալներն արդեն կան
-- Եթե script-ը աշխատեցնում եք կրկին, այն կավելացնի նոր տվյալներ, բայց չի կրկնօրինակի արդեն գոյություն ունեցողները
-- Test օգտատերերի password-ը `test123456` է
-
+- `import-sqlite-to-postgres.js`: one-time copy of the old `social.db` SQLite file into
+  PostgreSQL (`pnpm --filter social run db:import-sqlite`). Refuses to run when the target
+  already has data.
+- `read-pdf.js`, `export-seo-queries-xlsx.mjs`, `generate-seo-queries.mjs`,
+  `seo-queries-core.mjs`: coursework document helpers, unrelated to the application.
