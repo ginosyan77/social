@@ -1,321 +1,363 @@
-import { type MouseEvent, useEffect, useState } from "react";
-import { IResponse, IUser, Post } from "../../types";
+import { useEffect, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import { Check, Clock, Hash, Heart, MessageCircle, Search as SearchIcon, SearchX, UserPlus, X } from "lucide-react";
+import { IContext, IResponse, IUser } from "../../types";
 import { Axios } from "../../lib/api";
-import { Image } from "../../lib/helpers/image";
-import { useNavigate } from "react-router-dom";
+import { mediaUrl } from "../../lib/helpers/image";
 import { useDebounce } from "../../lib/hooks/useDebounce";
-import { Search as SearchIcon, Users, FileText, Hash, Filter } from "lucide-react";
+import { Avatar, EmptyState, Loader, PageHeader } from "../../components/ui";
 
-type SearchType = 'all' | 'users' | 'posts' | 'hashtags';
+type SearchType = "all" | "users" | "posts" | "hashtags";
+
+interface SearchPost {
+  id: number | string;
+  title?: string | null;
+  picture?: string | null;
+  author?: Pick<IUser, "id" | "name" | "surname" | "picture">;
+  likes?: unknown[];
+  comments?: unknown[];
+}
 
 interface SearchResults {
   users: IUser[];
-  posts: Post[];
+  posts: SearchPost[];
   hashtags: string[];
 }
 
+const EMPTY: SearchResults = { users: [], posts: [], hashtags: [] };
+
+const TABS: { type: SearchType; label: string }[] = [
+  { type: "all", label: "All" },
+  { type: "users", label: "People" },
+  { type: "posts", label: "Posts" },
+  { type: "hashtags", label: "Hashtags" },
+];
+
 export const Search = () => {
-  const myId = Number(localStorage.getItem("myId") || "0");
+  const { user: me, setUser } = useOutletContext<IContext>();
 
   const [text, setText] = useState("");
-  const searchText = useDebounce(text, 500);
-  const [searchType, setSearchType] = useState<SearchType>('all');
-  const [results, setResults] = useState<SearchResults>({
-    users: [],
-    posts: [],
-    hashtags: []
-  });
+  const searchText = useDebounce(text.trim(), 400);
+  const [searchType, setSearchType] = useState<SearchType>("all");
+  const [results, setResults] = useState<SearchResults>(EMPTY);
   const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
+  const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
     if (!searchText) {
-      return setResults({ users: [], posts: [], hashtags: [] });
-    }
-    
-    setLoading(true);
-    const typeParam = searchType === 'all' ? '' : `?type=${searchType}`;
-    const encodedSearchText = encodeURIComponent(searchText);
-    
-    Axios
-      .get<IResponse<SearchResults>>(`/search-all/${encodedSearchText}${typeParam}`)
-      .then((res) => {
-        setResults(res.data.payload || { users: [], posts: [], hashtags: [] });
-        setLoading(false);
-      })
-      .catch(() => {
-        setResults({ users: [], posts: [], hashtags: [] });
-        setLoading(false);
-      });
-  }, [searchText, searchType]);
-
-  const handleCardClick = (userId: number) => {
-    if (userId === myId) {
-      navigate("/profile");
-    } else {
-      navigate(`/profile/${userId}`);
-    }
-  };
-
-  const handleHashtagClick = (hashtag: string) => {
-    navigate(`/profile/hashtag/${hashtag.replace('#', '')}`);
-  };
-
-  const handlePostClick = (postId: number) => {
-    navigate(`/profile/comment/${postId}`);
-  };
-
-  const handleFollow = (event: MouseEvent<HTMLButtonElement>, user: IUser) => {
-    event.stopPropagation();
-
-    if (user.isYouFollowing || user.requested) {
+      setResults(EMPTY);
+      setLoading(false);
+      setError("");
       return;
     }
 
-    Axios.post<IResponse>(`/account/follow/${user.id}`).then((res) => {
+    // Ignore the response of an older query that arrives after a newer one
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+
+    Axios.get<IResponse<Partial<SearchResults>>>(`/search-all/${encodeURIComponent(searchText)}`, {
+      params: { type: searchType },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const payload = res.data.payload || {};
+        setResults({
+          users: Array.isArray(payload.users) ? payload.users : [],
+          posts: Array.isArray(payload.posts) ? payload.posts : [],
+          hashtags: Array.isArray(payload.hashtags) ? payload.hashtags : [],
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setResults(EMPTY);
+        setError("Search failed. Please try again.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchText, searchType]);
+
+  const handleFollow = async (target: IUser) => {
+    if (busyId !== null) return;
+    setBusyId(target.id);
+    setActionError("");
+    try {
+      const res = await Axios.post<IResponse>(`/account/follow/${target.id}`);
+      if (res.data.status === "error") {
+        setActionError(res.data.message || "We couldn't update the follow status.");
+        return;
+      }
+      const nowFollowing = res.data.message === "following";
+      const nowRequested = res.data.message === "requested";
       setResults((prev) => ({
         ...prev,
         users: prev.users.map((item) =>
-          item.id === user.id
-            ? {
-                ...item,
-                isYouFollowing: res.data.message === "following",
-                requested: res.data.message === "requested"
-              }
-            : item
-        )
+          item.id === target.id ? { ...item, isYouFollowing: nowFollowing, requested: nowRequested } : item
+        ),
       }));
-    });
+      const others = (me.following || []).filter((item) => item.id !== target.id);
+      setUser({ ...me, following: nowFollowing ? [...others, target] : others });
+    } catch {
+      setActionError("We couldn't update the follow status. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const totalResults = results.users.length + results.posts.length + results.hashtags.length;
+  const showUsers = searchType === "all" || searchType === "users";
+  const showPosts = searchType === "all" || searchType === "posts";
+  const showHashtags = searchType === "all" || searchType === "hashtags";
+
+  const users = showUsers ? results.users : [];
+  const posts = showPosts ? results.posts : [];
+  const hashtags = showHashtags ? results.hashtags : [];
+  const totalResults = users.length + posts.length + hashtags.length;
+  // The typed text is ahead of the debounced query: results on screen are for the previous query
+  const pending = loading || (!!text.trim() && text.trim() !== searchText);
 
   return (
-    <div className="min-h-screen bg-gray-900 relative overflow-hidden page-container">
-      {/* Decorative Background Elements - Dark Theme */}
-      <div className="absolute -top-40 -left-40 w-80 h-80 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute -bottom-40 -right-40 w-80 h-80 bg-gradient-to-br from-pink-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
-      <div className="absolute top-1/2 left-1/2 w-96 h-96 bg-gradient-to-br from-purple-500/10 to-blue-500/10 rounded-full blur-3xl animate-pulse delay-500"></div>
+    <div className="page-wide">
+      <PageHeader title="Search" subtitle="Find people, posts and hashtags" />
 
-      {/* Header */}
-      <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent mb-10 drop-shadow-lg text-center animate-fade-in z-10 relative space-block">
-        Find Your Friends
-      </h1>
-
-      {/* Search Input - Neomorphic */}
-      <div className="flex justify-center mb-8 max-w-2xl mx-auto relative z-10">
-        <input
-          type="text"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Search users, posts, hashtags..."
-          className="w-full p-4 pr-12 rounded-full bg-gray-800/90 backdrop-blur-xl text-white placeholder-gray-400 border border-gray-700/50 focus:outline-none focus:ring-4 focus:ring-purple-500/50 shadow-lg shadow-gray-900/50 transition-all duration-300 ease-in-out"
+      <div className="relative">
+        <SearchIcon
+          className="pointer-events-none absolute top-1/2 left-3.5 h-[18px] w-[18px] -translate-y-1/2 text-faint"
+          aria-hidden="true"
         />
-        <SearchIcon className="absolute right-4 top-1/2 -translate-y-1/2 text-purple-400 w-6 h-6 animate-pulse" />
-      </div>
-
-      {/* Filter Tabs */}
-      <div className="flex justify-center mb-10 gap-3 z-10 relative">
-        <button
-          onClick={() => setSearchType('all')}
-          className={`px-4 py-2 rounded-xl font-semibold transition-all duration-300 flex items-center gap-2 ${
-            searchType === 'all'
-              ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg shadow-purple-500/50'
-              : 'bg-gray-800/80 text-gray-300 hover:bg-gray-700/80'
-          }`}
-        >
-          <Filter className="w-4 h-4" />
-          All
-        </button>
-        <button
-          onClick={() => setSearchType('users')}
-          className={`px-4 py-2 rounded-xl font-semibold transition-all duration-300 flex items-center gap-2 ${
-            searchType === 'users'
-              ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg shadow-purple-500/50'
-              : 'bg-gray-800/80 text-gray-300 hover:bg-gray-700/80'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          Users
-        </button>
-        <button
-          onClick={() => setSearchType('posts')}
-          className={`px-4 py-2 rounded-xl font-semibold transition-all duration-300 flex items-center gap-2 ${
-            searchType === 'posts'
-              ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg shadow-purple-500/50'
-              : 'bg-gray-800/80 text-gray-300 hover:bg-gray-700/80'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          Posts
-        </button>
-        <button
-          onClick={() => setSearchType('hashtags')}
-          className={`px-4 py-2 rounded-xl font-semibold transition-all duration-300 flex items-center gap-2 ${
-            searchType === 'hashtags'
-              ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg shadow-purple-500/50'
-              : 'bg-gray-800/80 text-gray-300 hover:bg-gray-700/80'
-          }`}
-        >
-          <Hash className="w-4 h-4" />
-          Hashtags
-        </button>
-      </div>
-
-      {/* Results Count */}
-      {searchText && (
-        <p className="text-center text-gray-300 mb-8 font-semibold text-lg z-10 relative">
-          {loading ? (
-            <span className="animate-pulse">Searching...</span>
-          ) : (
-            <>
-              {totalResults} result{totalResults !== 1 ? "s" : ""} found
-              {searchType === 'all' && (
-                <span className="text-gray-500 text-sm ml-2">
-                  ({results.users.length} users, {results.posts.length} posts, {results.hashtags.length} hashtags)
-                </span>
-              )}
-            </>
-          )}
-        </p>
-      )}
-
-      {/* Results */}
-      <div className="content-container-wide z-10 relative space-y-12">
-        {/* Users Section */}
-        {(searchType === 'all' || searchType === 'users') && results.users.length > 0 && (
-          <div>
-            <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-              <Users className="w-5 h-5 text-blue-400" />
-              Users ({results.users.length})
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-              {results.users.map((user) => (
-          <div
-            key={user.id}
-            onClick={() => handleCardClick(user.id)}
-            className="relative group cursor-pointer bg-gray-800/90 backdrop-blur-xl rounded-2xl shadow-xl shadow-gray-900/50 border border-gray-700/50 hover:shadow-2xl hover:shadow-purple-500/30 transform hover:-translate-y-1 hover:scale-105 transition-all duration-500 ease-in-out overflow-hidden"
+        <input
+          type="search"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Search people, posts, hashtags"
+          aria-label="Search"
+          autoFocus
+          autoComplete="off"
+          className="input pr-11 pl-10 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {text && (
+          <button
+            type="button"
+            className="icon-btn absolute top-1/2 right-0.5 -translate-y-1/2"
+            aria-label="Clear search"
+            onClick={() => setText("")}
           >
-            {/* Gradient Border on Hover */}
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-500/20 via-purple-500/20 to-pink-500/20 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300 blur-xl"></div>
-
-            {/* Card Content */}
-            <div className="relative z-10 p-6 flex flex-col items-center">
-              <Image
-                src={user.picture}
-                className="w-24 h-24 rounded-full object-cover border-4 border-white dark:border-gray-700 shadow-md mb-4 transition-transform duration-300 group-hover:scale-110"
-                alt={`${user.name} ${user.surname}`}
-              />
-              <h2 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-gray-100 mb-3 text-center">
-                {user.name} {user.surname}
-              </h2>
-              <button
-                onClick={(event) => handleFollow(event, user)}
-                disabled={user.isYouFollowing || user.requested}
-                className={`mb-4 px-5 py-2 rounded-full text-sm font-semibold transition-all duration-300 ${
-                  user.isYouFollowing
-                    ? "bg-gray-700 text-gray-300 cursor-default"
-                    : user.requested
-                      ? "bg-yellow-500/80 text-white cursor-default"
-                      : "bg-gradient-to-r from-blue-500 to-purple-500 text-white hover:scale-105 hover:shadow-lg hover:shadow-purple-500/40"
-                }`}
-              >
-                {user.isYouFollowing ? "Following" : user.requested ? "Requested" : "Follow"}
-              </button>
-
-              {/* Badges */}
-              <div className="flex gap-2 mb-4 flex-wrap justify-center">
-                <span className="bg-gradient-to-r from-purple-500/80 to-pink-500/80 text-white px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-sm transition-all duration-300 group-hover:scale-110">
-                  Friend
-                </span>
-                <span className="bg-gradient-to-r from-green-500/80 to-emerald-500/80 text-white px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-sm transition-all duration-300 group-hover:scale-110 delay-100">
-                  Online
-                </span>
-                <span className="bg-gradient-to-r from-blue-500/80 to-purple-500/80 text-white px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-sm transition-all duration-300 group-hover:scale-110 delay-200">
-                  Active
-                </span>
-              </div>
-
-              {/* Optional Overlay Info */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-2xl flex items-center justify-center text-white text-center p-4 pointer-events-none">
-                <p className="text-sm font-semibold">
-                  View <span className="font-bold bg-gradient-to-r from-blue-400 to-pink-400 bg-clip-text text-transparent">{user.name}'s</span> profile
-                </p>
-              </div>
-            </div>
-          </div>
-        ))}
-            </div>
-          </div>
-        )}
-
-        {/* Posts Section */}
-        {(searchType === 'all' || searchType === 'posts') && results.posts.length > 0 && (
-          <div>
-            <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-              <FileText className="w-5 h-5 text-purple-400" />
-              Posts ({results.posts.length})
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
-              {results.posts.map((post) => (
-                <div
-                  key={post.id}
-                  onClick={() => handlePostClick(post.id)}
-                  className="relative group cursor-pointer bg-gray-800/90 backdrop-blur-xl rounded-2xl shadow-xl shadow-gray-900/50 border border-gray-700/50 hover:shadow-2xl hover:shadow-purple-500/30 transform hover:-translate-y-1 hover:scale-105 transition-all duration-500 ease-in-out overflow-hidden"
-                >
-                  {post.picture && (
-                    <img
-                      src={import.meta.env.VITE_BASE + post.picture}
-                      alt={post.title}
-                      className="w-full h-48 object-cover transform group-hover:scale-110 transition-transform duration-500"
-                    />
-                  )}
-                  <div className="p-4">
-                    <p className="text-white font-medium line-clamp-2 mb-2">{post.title}</p>
-                    <div className="flex items-center gap-4 text-xs text-gray-400">
-                      <span>{post.likes?.length || 0} likes</span>
-                      <span>{post.comments?.length || 0} comments</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Hashtags Section */}
-        {(searchType === 'all' || searchType === 'hashtags') && results.hashtags.length > 0 && (
-          <div>
-            <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-              <Hash className="w-5 h-5 text-pink-400" />
-              Hashtags ({results.hashtags.length})
-            </h2>
-            <div className="flex flex-wrap gap-4">
-              {results.hashtags.map((hashtag, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => handleHashtagClick(hashtag)}
-                  className="px-4 py-2 bg-gradient-to-r from-blue-500/80 via-purple-500/80 to-pink-500/80 text-white rounded-full text-sm font-semibold hover:scale-110 transition-transform duration-300 backdrop-blur-sm"
-                >
-                  {hashtag}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* No Results */}
-        {searchText && totalResults === 0 && !loading && (
-          <div className="bg-gray-800/90 backdrop-blur-xl rounded-3xl p-12 text-center border border-gray-700/50 shadow-xl">
-            <SearchIcon className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <h2 className="text-2xl font-bold text-gray-300 mb-2">No results found</h2>
-            <p className="text-gray-400">Try a different search term or filter.</p>
-          </div>
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         )}
       </div>
 
-      {/* Footer Decorative Gradient */}
-      <div className="absolute bottom-0 left-0 w-full h-32 bg-gradient-to-t from-gray-900 to-transparent pointer-events-none"></div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="tabs" role="tablist" aria-label="Result type">
+          {TABS.map((tab) => (
+            <button
+              key={tab.type}
+              type="button"
+              role="tab"
+              aria-selected={searchType === tab.type}
+              onClick={() => setSearchType(tab.type)}
+              className={`tab ${searchType === tab.type ? "tab-active" : ""}`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {searchText && !pending && !error && (
+          <p className="text-sm text-muted" aria-live="polite">
+            {totalResults} {totalResults === 1 ? "result" : "results"}
+          </p>
+        )}
+      </div>
+
+      <div className="mt-6 space-y-8">
+        {actionError && (
+          <p className="alert alert-error" role="alert">
+            {actionError}
+          </p>
+        )}
+
+        {!text.trim() ? (
+          <EmptyState
+            icon={SearchIcon}
+            title="Search the network"
+            description="Type a name, a word from a post or a hashtag to get started."
+          />
+        ) : pending ? (
+          <Loader label="Searching" />
+        ) : error ? (
+          <p className="alert alert-error" role="alert">
+            {error}
+          </p>
+        ) : totalResults === 0 ? (
+          <EmptyState
+            icon={SearchX}
+            title="No results found"
+            description={`Nothing matches "${searchText}". Check the spelling or try a different filter.`}
+            action={
+              searchType !== "all" ? (
+                <button type="button" className="btn btn-secondary" onClick={() => setSearchType("all")}>
+                  Search everything
+                </button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            {users.length > 0 && (
+              <section aria-labelledby="search-people-title">
+                <h2 id="search-people-title" className="section-title mb-3">
+                  People <span className="font-normal text-muted">{users.length}</span>
+                </h2>
+                <ul className="card divide-y divide-line overflow-hidden">
+                  {users.map((person) => {
+                    const fullName = `${person.name} ${person.surname}`;
+                    const isMe = person.id === me.id;
+                    const profilePath = isMe ? "/profile" : `/profile/${person.id}`;
+                    const following = !!person.isYouFollowing;
+                    const requested = !following && !!person.requested;
+                    return (
+                      <li key={person.id} className="list-row">
+                        <Link to={profilePath} className="shrink-0" tabIndex={-1} aria-hidden="true">
+                          <Avatar src={person.picture} name={fullName} />
+                        </Link>
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            to={profilePath}
+                            className="block truncate text-[15px] font-semibold text-ink hover:underline"
+                          >
+                            {fullName}
+                          </Link>
+                          <p className="truncate text-[13px] text-muted">
+                            {isMe
+                              ? "You"
+                              : following && person.isFollowingYou
+                                ? "You follow each other"
+                                : person.isFollowingYou
+                                  ? "Follows you"
+                                  : following
+                                    ? "Following"
+                                    : "Member"}
+                          </p>
+                        </div>
+                        {!isMe && (
+                          <button
+                            type="button"
+                            onClick={() => handleFollow(person)}
+                            disabled={busyId !== null}
+                            title={following ? "Unfollow" : requested ? "Cancel follow request" : undefined}
+                            className={`btn btn-sm shrink-0 ${following || requested ? "btn-secondary" : "btn-soft"}`}
+                          >
+                            {following ? (
+                              <>
+                                <Check className="h-4 w-4" aria-hidden="true" />
+                                Following
+                              </>
+                            ) : requested ? (
+                              <>
+                                <Clock className="h-4 w-4" aria-hidden="true" />
+                                Requested
+                              </>
+                            ) : (
+                              <>
+                                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                                {person.isFollowingYou ? "Follow back" : "Follow"}
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+
+            {posts.length > 0 && (
+              <section aria-labelledby="search-posts-title">
+                <h2 id="search-posts-title" className="section-title mb-3">
+                  Posts <span className="font-normal text-muted">{posts.length}</span>
+                </h2>
+                <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {posts.map((post) => {
+                    const authorName = post.author ? `${post.author.name} ${post.author.surname}` : "";
+                    return (
+                      <li key={post.id}>
+                        <Link
+                          to={`/profile/comment/${post.id}`}
+                          className="card flex h-full flex-col overflow-hidden transition-colors duration-150 hover:border-line-strong"
+                        >
+                          {post.picture && (
+                            <img
+                              src={mediaUrl(post.picture)}
+                              alt={post.title || "Post picture"}
+                              loading="lazy"
+                              className="aspect-[4/3] w-full bg-subtle object-cover"
+                            />
+                          )}
+                          <div className="flex flex-1 flex-col gap-3 p-4">
+                            {post.author && (
+                              <div className="flex min-w-0 items-center gap-2">
+                                <Avatar src={post.author.picture} name={authorName} size="xs" />
+                                <span className="truncate text-[13px] font-medium text-ink">{authorName}</span>
+                              </div>
+                            )}
+                            <p
+                              className={`text-[15px] break-words text-body ${post.picture ? "line-clamp-2" : "line-clamp-5"}`}
+                            >
+                              {post.title || "Untitled post"}
+                            </p>
+                            <div className="mt-auto flex items-center gap-4 text-[13px] text-muted">
+                              <span className="inline-flex items-center gap-1">
+                                <Heart className="h-4 w-4" aria-hidden="true" />
+                                {post.likes?.length || 0}
+                                <span className="sr-only">likes</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                                {post.comments?.length || 0}
+                                <span className="sr-only">comments</span>
+                              </span>
+                            </div>
+                          </div>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+
+            {hashtags.length > 0 && (
+              <section aria-labelledby="search-hashtags-title">
+                <h2 id="search-hashtags-title" className="section-title mb-3">
+                  Hashtags <span className="font-normal text-muted">{hashtags.length}</span>
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  {hashtags.map((hashtag) => {
+                    const tag = hashtag.replace(/^#+/, "");
+                    return (
+                      <Link
+                        key={hashtag}
+                        to={`/profile/hashtag/${encodeURIComponent(tag)}`}
+                        className="chip h-10 px-3.5"
+                      >
+                        <Hash className="h-3.5 w-3.5" aria-hidden="true" />
+                        {tag}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 };

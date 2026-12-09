@@ -91,9 +91,8 @@ export const Requests = () => {
         <ul className="card divide-y divide-line overflow-hidden">
           {requests.map((request) => {
             const fullName = `${request.user.name || "Unknown"} ${request.user.surname || ""}`.trim();
-            const busy = busyId === request.id;
             return (
-              <li key={request.id} className="list-row flex-wrap">
+              <li key={request.id} className="list-row flex-wrap" aria-busy={busyId === request.id}>
                 <Link to={`/profile/${request.user.id}`} className="shrink-0" tabIndex={-1} aria-hidden="true">
                   <Avatar src={request.user.picture} name={fullName} />
                 </Link>
@@ -123,7 +122,7 @@ export const Requests = () => {
                     disabled={busyId !== null}
                     aria-label={`Accept ${fullName}'s request`}
                   >
-                    {busy ? "Saving…" : "Accept"}
+                    Accept
                   </button>
                 </div>
               </li>
