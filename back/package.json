@@ -19,7 +19,8 @@
     "seo-xlsx": "node scripts/export-seo-queries-xlsx.mjs"
   },
   "prisma": {
-    "seed": "node prisma/seed.js"
+    "seed": "node prisma/seed.js",
+    "db:seed:rich": "node prisma/seed-rich.js"
   },
   "keywords": [],
   "type": "module",
