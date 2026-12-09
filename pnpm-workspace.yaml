@@ -1,0 +1,9 @@
+packages:
+  - back
+  - front
+
+allowBuilds:
+  '@scarf/scarf': false
+  bcrypt: true
+  better-sqlite3: true
+  esbuild: true

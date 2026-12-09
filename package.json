@@ -1,0 +1,12 @@
+{
+  "name": "social-network",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel run dev",
+    "dev:back": "pnpm --filter social run dev",
+    "dev:front": "pnpm --filter front run dev",
+    "build": "pnpm --filter front run build"
+  },
+  "packageManager": "pnpm@11.13.0"
+}
