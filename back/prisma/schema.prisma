@@ -39,6 +39,7 @@ model User {
   reportsMade           Report[]       @relation("ReportReporter")
   reportsReceived       Report[]       @relation("ReportReported")
   stories               Story[]
+  storyViews            StoryView[]
   sentMessages          Message[]      @relation("MessageSender")
   receivedMessages      Message[]      @relation("MessageReceiver")
 
@@ -198,10 +199,26 @@ model Story {
   createdAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
   expiresAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM (now() + '1 day'::interval)))::integer"))
 
-  author User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  author User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views  StoryView[]
 
   @@index([userId])
   @@map("stories")
+}
+
+/// One row per (story, viewer): who has already opened which story.
+model StoryView {
+  id        Int  @id @default(autoincrement())
+  storyId   Int
+  userId    Int
+  createdAt Int? @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+
+  story  Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewer User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
+  @@index([userId])
+  @@map("story_views")
 }
 
 model Message {

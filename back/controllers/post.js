@@ -233,19 +233,74 @@ class PostController {
 
         const stories = await prisma.story.findMany({
             where: { userId: { in: authorIds }, expiresAt: { gt: nowSeconds() } },
-            include: { author: { select: publicUser } },
+            include: {
+                author: { select: publicUser },
+                views: { where: { userId: me }, select: { id: true } },
+                _count: { select: { views: true } },
+            },
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         })
 
         const groups = new Map()
-        stories.forEach(({ author, ...story }) => {
+        stories.forEach(({ author, views, _count, ...story }) => {
             if (!author) return
-            if (!groups.has(author.id)) groups.set(author.id, { user: author, stories: [] })
-            groups.get(author.id).stories.push({ ...story, user: author, isExpired: false })
+            if (!groups.has(author.id)) groups.set(author.id, { user: author, stories: [], allSeen: true })
+            const group = groups.get(author.id)
+            const own = author.id === me
+            // Your own stories never count as "new"; you see how many people opened them instead.
+            const seen = own || views.length > 0
+            group.stories.push({ ...story, user: author, isExpired: false, seen, ...(own ? { viewsCount: _count.views } : {}) })
+            if (!seen) group.allSeen = false
         })
-        const payload = authorIds.map(id => groups.get(id)).filter(Boolean)
+        // Own stories first, then people with something new, then the ones already watched.
+        const ordered = authorIds.map(id => groups.get(id)).filter(Boolean)
+        const payload = [
+            ...ordered.filter(group => group.user.id === me),
+            ...ordered.filter(group => group.user.id !== me && !group.allSeen),
+            ...ordered.filter(group => group.user.id !== me && group.allSeen),
+        ]
 
         return res.send({ status: 'ok', payload })
+    }
+
+    /** Remembers that the logged-in user has opened this story. */
+    async viewStory(req, res) {
+        const id = toId(req.params.id)
+        const me = req.user.id
+        const story = id && (await prisma.story.findUnique({ where: { id } }))
+        if (!story || story.expiresAt <= nowSeconds()) {
+            return res.send({ status: 'error', message: 'this story is no longer available' })
+        }
+
+        const canSee = story.userId === me || req.user.following.some(user => user.id === story.userId)
+        if (!canSee) {
+            return res.status(403).send({ status: 'error', message: 'you do not follow this account' })
+        }
+
+        if (story.userId !== me) {
+            await prisma.storyView.upsert({
+                where: { storyId_userId: { storyId: id, userId: me } },
+                create: { storyId: id, userId: me },
+                update: {},
+            })
+        }
+        return res.send({ status: 'ok', payload: { id, seen: true } })
+    }
+
+    /** People who opened one of your own stories, newest first. */
+    async getStoryViewers(req, res) {
+        const id = toId(req.params.id)
+        const story = id && (await prisma.story.findUnique({ where: { id } }))
+        if (!story || story.userId !== req.user.id) {
+            return res.send({ status: 'error', message: 'you can only see who viewed your own stories' })
+        }
+
+        const views = await prisma.storyView.findMany({
+            where: { storyId: id },
+            include: { viewer: { select: publicUser } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        })
+        return res.send({ status: 'ok', payload: views.map(view => ({ ...view.viewer, viewedAt: view.createdAt })) })
     }
 }
 

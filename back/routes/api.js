@@ -515,6 +515,12 @@ router.post('/stories', authMiddleware, upload.single('photo'), h(postController
  */
 router.get('/stories', authMiddleware, h(postController.getStories))
 
+// Marks a story as seen by the logged-in user
+router.post('/stories/:id/view', authMiddleware, h(postController.viewStory))
+
+// Who has seen one of your own stories
+router.get('/stories/:id/viewers', authMiddleware, h(postController.getStoryViewers))
+
 /**
  * @swagger
  * /messages:
