@@ -109,6 +109,12 @@ class PostController {
         // The author of the comment and the owner of the post may delete it.
         if (comment && (comment.userId === req.user.id || comment.post?.userId === req.user.id)) {
             await prisma.comment.delete({ where: { id } })
+            // Drop the notification that this comment produced.
+            const notification = await prisma.notification.findFirst({
+                where: { userId: comment.post?.userId, fromUserId: comment.userId, type: 'comment', postId: comment.postId },
+                orderBy: { id: 'desc' },
+            })
+            if (notification) await prisma.notification.delete({ where: { id: notification.id } })
             return res.send({ status: 'ok', payload: id })
         }
         return res.send({ status: 'error', message: 'you do not have access' })
