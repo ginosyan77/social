@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
-import { ArrowLeft, Check, CheckCheck, MessageCircle, Plus, Search, Send, Users, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, MessageCircle, Plus, Search, Send, Trash2, Users, X } from "lucide-react";
 import { Axios } from "../../lib/api";
 import { IContext, IResponse, IUser } from "../../types";
 import { refreshCounters } from "./layout";
@@ -186,6 +186,8 @@ export const Messages = () => {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deletingChat, setDeletingChat] = useState(false);
 
   const activeIdRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -286,6 +288,44 @@ export const Messages = () => {
         setSending(false);
         inputRef.current?.focus();
       });
+  };
+
+  const deleteMessage = (message: IMessage) => {
+    if (deletingId !== null || !window.confirm("Delete this message? It will be removed for both of you.")) return;
+    const otherId = message.receiverId;
+    setDeletingId(message.id);
+    setThreadError("");
+    Axios.delete(`/messages/${message.id}`)
+      .then(() => {
+        const rest = messages.filter((item) => item.id !== message.id);
+        if (activeIdRef.current === otherId) setMessages(rest);
+        // Keep the conversation preview in step with the new last message
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.user.id === otherId && c.lastMessage?.id === message.id
+              ? { ...c, lastMessage: rest[rest.length - 1] ?? null }
+              : c
+          )
+        );
+      })
+      .catch((err) => setSendError(errorMessage(err, "The message could not be deleted. Try again.")))
+      .finally(() => setDeletingId(null));
+  };
+
+  const deleteConversation = () => {
+    if (!activeUser || deletingChat) return;
+    if (!window.confirm(`Delete the whole chat with ${fullName(activeUser)}? It will be removed for both of you.`)) return;
+    const otherId = activeUser.id;
+    setDeletingChat(true);
+    setSendError("");
+    Axios.delete(`/messages/conversation/${otherId}`)
+      .then(() => {
+        setConversations((prev) => prev.filter((c) => c.user.id !== otherId));
+        if (activeIdRef.current === otherId) setActiveUser(null);
+        refreshCounters();
+      })
+      .catch((err) => setSendError(errorMessage(err, "The chat could not be deleted. Try again.")))
+      .finally(() => setDeletingChat(false));
   };
 
   const startConversation = (person: IUser) => {
@@ -419,6 +459,18 @@ export const Messages = () => {
                     {fullName(activeUser)}
                   </span>
                 </Link>
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    className="icon-btn ml-auto hover:text-danger"
+                    onClick={deleteConversation}
+                    disabled={deletingChat}
+                    aria-label={`Delete chat with ${fullName(activeUser)}`}
+                    title="Delete chat"
+                  >
+                    <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </button>
+                )}
               </header>
 
               <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto bg-canvas px-3 py-4 sm:px-5">
@@ -448,7 +500,22 @@ export const Messages = () => {
                     {messages.map((message) => {
                       const mine = isMine(message);
                       return (
-                        <li key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                        <li
+                          key={message.id}
+                          className={`group flex items-center gap-1 ${mine ? "justify-end" : "justify-start"}`}
+                        >
+                          {mine && (
+                            <button
+                              type="button"
+                              className="icon-btn h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
+                              onClick={() => deleteMessage(message)}
+                              disabled={deletingId !== null}
+                              aria-label="Delete message"
+                              title="Delete message"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          )}
                           <div
                             className={`max-w-[80%] px-3.5 py-2 sm:max-w-[70%] ${
                               mine

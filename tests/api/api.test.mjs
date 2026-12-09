@@ -245,6 +245,17 @@ describe('API', () => {
         r = await a.patch(`/messages/read/${userB.id}`)
         check('unread count is 0 after reading', (await a.get('/messages/unread-count')).payload === 0)
         check('mark conversation read', r.data?.status === 'ok' && (await a.get('/messages/conversations')).payload.find(c => c.user.id === userB.id).unreadCount === 0)
+        const thread = (await a.get(`/messages/conversation/${userB.id}`)).payload
+        const mine = thread.find(m => m.senderId === userA.id)
+        const theirs = thread.find(m => m.senderId === userB.id)
+        check('cannot delete a message someone else sent', (await a.del(`/messages/${theirs.id}`)).status === 403)
+        check('deleting a missing message is a 404', (await a.del('/messages/999999999')).status === 404)
+        r = await a.del(`/messages/${mine.id}`)
+        check('delete own message', r.data?.status === 'ok' && (await b.get(`/messages/conversation/${userA.id}`)).payload.every(m => m.id !== mine.id))
+        r = await b.del(`/messages/conversation/${userA.id}`)
+        check('delete conversation for both people', r.payload === 2
+            && (await a.get(`/messages/conversation/${userB.id}`)).payload.length === 0
+            && !(await a.get('/messages/conversations')).payload.some(c => c.user.id === userB.id), JSON.stringify(r.data))
         done()
     })
 
