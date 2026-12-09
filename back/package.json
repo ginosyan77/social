@@ -7,7 +7,7 @@
     "test:api": "node scripts/api-smoke-test.js",
     "dev": "nodemon --ignore public/ --ignore prisma/ index.js",
     "start": "node index.js",
-    "postinstall": "prisma generate",
+    "postinstall": "node scripts/generate-client.js",
     "prisma": "dotenv -e ../.env -- prisma",
     "db:generate": "dotenv -e ../.env -- prisma generate",
     "db:migrate": "dotenv -e ../.env -- prisma migrate dev",

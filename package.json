@@ -12,7 +12,10 @@
     "db:seed": "pnpm --filter social run db:seed",
     "db:seed:rich": "pnpm --filter social run db:seed:rich",
     "db:studio": "pnpm --filter social run db:studio",
-    "build": "pnpm --filter front run build"
+    "build": "pnpm --filter front run build",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
+    "test:api": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand tests/api",
+    "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand tests/e2e"
   },
   "packageManager": "pnpm@11.13.0",
   "devDependencies": {
