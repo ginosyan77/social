@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { SubmitHandler, useForm } from "react-hook-form";
 import axios from "axios";
-import { CircleAlert, GalleryVerticalEnd } from "lucide-react";
+import { CircleAlert } from "lucide-react";
+import { AuthShell } from "../../components/brand";
 import { Axios } from "../../lib/api";
 
 interface SignupForm {
@@ -50,19 +51,18 @@ export const Signup = () => {
   const notBlank = (label: string) => (value: string) => value.trim().length > 0 || `Enter your ${label}`;
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex items-center justify-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-on-brand shadow-sm">
-            <GalleryVerticalEnd className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight text-ink">Ginosyan's</span>
-        </div>
-
-        <div className="card p-6 sm:p-8">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Create your account</h1>
-          <p className="mt-1 text-sm text-muted">Join to share posts and follow your friends.</p>
-
+    <AuthShell
+      title="Join the circle"
+      subtitle="Create your account to share posts and follow your friends."
+      footer={
+        <>
+          Already have an account?{" "}
+          <Link to="/login" className="link">
+            Log in
+          </Link>
+        </>
+      }
+    >
           {error && (
             <div className="alert alert-error mt-5" role="alert">
               <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -151,15 +151,6 @@ export const Signup = () => {
               {submitting ? "Creating account…" : "Create account"}
             </button>
           </form>
-        </div>
-
-        <p className="mt-6 text-center text-sm text-muted">
-          Already have an account?{" "}
-          <Link to="/login" className="link">
-            Log in
-          </Link>
-        </p>
-      </div>
-    </div>
+    </AuthShell>
   );
 };

@@ -4,6 +4,7 @@ import { IRequest, IResponse, IUser } from "../../types";
 import axios from "axios";
 import { Axios } from "../../lib/api";
 import { Avatar } from "../../components/ui";
+import { BrandMark } from "../../components/brand";
 import {
   Activity,
   Bell,
@@ -33,11 +34,8 @@ interface NavItem {
 }
 
 const Brand = () => (
-  <Link to="/profile/feed" className="flex items-center gap-2.5">
-    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-on-brand shadow-sm">
-      <GalleryVerticalEnd className="h-5 w-5" aria-hidden="true" />
-    </span>
-    <span className="text-lg font-semibold tracking-tight text-ink">Ginosyan's</span>
+  <Link to="/profile/feed" aria-label="Ginosyan's, go to feed">
+    <BrandMark />
   </Link>
 );
 
@@ -137,16 +135,18 @@ export const Layout = () => {
   ];
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `group flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150 ${
-      isActive ? "bg-brand-50 text-brand-700" : "text-body hover:bg-subtle hover:text-ink"
+    `group relative flex h-11 items-center gap-3.5 rounded-xl px-3.5 text-sm font-medium transition-colors duration-200 ${
+      isActive
+        ? "bg-brand-100 text-brand-700 ring-1 ring-brand-200 before:absolute before:top-2.5 before:bottom-2.5 before:-left-3 before:w-0.5 before:rounded-full before:bg-brand-600"
+        : "text-muted hover:bg-white/[0.04] hover:text-ink"
     }`;
 
   const navigation = (
-    <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4" aria-label="Main">
+    <nav className="flex-1 space-y-7 overflow-y-auto px-4 py-6" aria-label="Main">
       {groups.map((group) => (
         <div key={group.title}>
-          <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-faint uppercase">{group.title}</p>
-          <div className="space-y-0.5">
+          <p className="eyebrow mb-2.5 px-3.5 text-[10px] text-brand-400">{group.title}</p>
+          <div className="space-y-1">
             {group.items.map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end} className={navLinkClass}>
                 <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
@@ -163,15 +163,15 @@ export const Layout = () => {
   );
 
   const accountCard = user && (
-    <div className="border-t border-line p-3">
-      <div className="flex items-center gap-3 rounded-xl p-2">
+    <div className="p-4">
+      <div className="flex items-center gap-3 rounded-2xl border border-line bg-raised p-2.5">
         <Link to="/profile" className="flex min-w-0 flex-1 items-center gap-3">
           <Avatar src={user.picture} name={`${user.name} ${user.surname}`} size="md" />
           <span className="min-w-0">
             <span className="block truncate text-sm font-semibold text-ink">
               {user.name} {user.surname}
             </span>
-            <span className="block truncate text-xs text-muted">View profile</span>
+            <span className="block truncate text-xs text-brand-500">View profile</span>
           </span>
         </Link>
         <button type="button" onClick={handleLogout} className="icon-btn" aria-label="Log out" title="Log out">
@@ -192,10 +192,10 @@ export const Layout = () => {
 
   return (
     user && (
-      <div className="min-h-dvh bg-canvas">
+      <div className="min-h-dvh">
         {/* Desktop sidebar */}
-        <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
-          <div className="flex h-16 items-center border-b border-line px-5">
+        <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-surface/80 backdrop-blur-xl lg:flex">
+          <div className="flex h-20 items-center px-6">
             <Brand />
           </div>
           {navigation}
@@ -203,7 +203,7 @@ export const Layout = () => {
         </aside>
 
         {/* Mobile top bar */}
-        <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-line bg-surface/95 px-4 backdrop-blur lg:hidden">
+        <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-line bg-canvas/85 px-4 backdrop-blur-xl lg:hidden">
           <Brand />
           <button
             type="button"
@@ -221,7 +221,7 @@ export const Layout = () => {
           <div className="fixed inset-0 top-14 z-30 lg:hidden">
             <button
               type="button"
-              className="absolute inset-0 bg-scrim/40"
+              className="absolute inset-0 bg-scrim/60"
               aria-label="Close menu"
               onClick={() => setMobileMenuOpen(false)}
             />
