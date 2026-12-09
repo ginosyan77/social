@@ -7,6 +7,7 @@ import { Axios } from "../../lib/api";
 import { IContext, IResponse, IUser, Post } from "../../types";
 import { mediaUrl } from "../../lib/helpers/image";
 import { Avatar, EmptyState, PageHeader, timeAgo } from "../../components/ui";
+import { StoriesBar } from "./stories";
 
 /** A post as the API returns it (feed, trending, hashtag, own posts, single post). */
 export interface PostComment {
@@ -712,6 +713,8 @@ export const Feed = () => {
           </Link>
         }
       />
+
+      <StoriesBar />
 
       {actionError && <ErrorBanner message={actionError} />}
 

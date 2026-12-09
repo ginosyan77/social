@@ -64,7 +64,8 @@ const ringClass = (allSeen: boolean) =>
     ? "bg-line-strong"
     : "story-ring";
 
-export const Stories = () => {
+/** The stories page. With `bar` only the row of rings is rendered (plus the viewer), for the top of the feed. */
+export const Stories = ({ bar = false }: { bar?: boolean }) => {
   const { user } = useOutletContext<IContext>();
 
   const [groups, setGroups] = useState<IStoryGroup[]>([]);
@@ -264,8 +265,8 @@ export const Stories = () => {
   const newCount = recent.filter(({ story, owner }) => !isSeen(story, owner)).length;
 
   return (
-    <div className="page-wide">
-      <PageHeader
+    <div className={bar ? "mb-5" : "page-wide"}>
+      {!bar && <PageHeader
         title="Stories"
         subtitle={
           newCount > 0
@@ -278,7 +279,7 @@ export const Stories = () => {
             Add story
           </button>
         }
-      />
+      />}
       <input
         type="file"
         accept="image/*"
@@ -297,7 +298,7 @@ export const Stories = () => {
 
       {/* Story rings */}
       <div className="card card-pad">
-        <div className="flex gap-4 overflow-x-auto px-1 py-2 sm:gap-5">
+        <div className="flex gap-4 overflow-x-auto px-1 py-2 [scrollbar-width:none] sm:gap-5 [&::-webkit-scrollbar]:hidden">
           <button type="button" onClick={openPicker} className="flex w-20 shrink-0 flex-col items-center gap-2.5 rounded-xl">
             <span className="relative rounded-full border border-dashed border-brand-400 p-[3px]">
               <Avatar src={user.picture} name={fullName(user)} size="lg" className="h-16 w-16" />
@@ -350,7 +351,7 @@ export const Stories = () => {
       </div>
 
       {/* Recent stories */}
-      <div className="mt-10">
+      {!bar && <div className="mt-10">
         {loading ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -436,7 +437,7 @@ export const Stories = () => {
             </div>
           </>
         )}
-      </div>
+      </div>}
 
       {/* Viewer: the photo stays in a centered frame, everything around it goes dark */}
       {viewer && currentGroup && currentStory && (
@@ -714,3 +715,6 @@ export const Stories = () => {
     </div>
   );
 };
+
+/** Row of story rings shown above the feed. */
+export const StoriesBar = () => <Stories bar />;
