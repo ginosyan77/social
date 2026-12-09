@@ -1,212 +1,292 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { ArrowLeft, FileQuestion, MessageCircle, Trash2 } from "lucide-react";
 import { Axios } from "../../lib/api";
-import { Post } from "../../types";
-import { useForm } from "react-hook-form";
-import { Image } from "../../lib/helpers/image";
-import { Heart, MessageCircle, Sparkles, Rocket } from "lucide-react";
+import { IContext, IResponse } from "../../types";
+import { Avatar, EmptyState, PageHeader, timeAgo } from "../../components/ui";
+import {
+  EditPostModal,
+  ErrorBanner,
+  PostCard,
+  PostListSkeleton,
+  apiError,
+  isOwnPost,
+  type FeedPost,
+  type PostComment,
+} from "./feed";
 
 export const Comment = () => {
   const { id } = useParams();
-  const [post, setPost] = useState<Post | null>(null);
-  const [isLiked, setIsLiked] = useState(false);
-  const { handleSubmit, register, reset } = useForm<{ comment: string }>();
-  const [visibleComment, setVisibleComment] = useState(false);
+  const navigate = useNavigate();
+  const { user } = useOutletContext<IContext>();
+
+  const [post, setPost] = useState<FeedPost | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [commentError, setCommentError] = useState("");
+  const [removingId, setRemovingId] = useState<number | null>(null);
+
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchPost = () => {
+    if (!id) return;
+    setLoading(true);
+    setLoadError("");
+    Axios.get<IResponse<FeedPost | null>>(`/posts/${id}`)
+      .then((res) => {
+        const payload = res.data.payload;
+        if (payload && typeof payload === "object") setPost(payload);
+        else {
+          setPost(null);
+          setLoadError(res.data.message || "This post does not exist or was deleted.");
+        }
+      })
+      .catch((err) => {
+        setPost(null);
+        setLoadError(apiError(err, "Could not load this post."));
+      })
+      .finally(() => setLoading(false));
+  };
 
   useEffect(() => {
-    Axios.get(`/posts/${id}`).then((res) => {
-      const data = res.data.payload;
-      setPost(data);
-    });
+    setPost(null);
+    setText("");
+    setCommentError("");
+    setActionError("");
+    fetchPost();
   }, [id]);
 
-  const handleComment = (data: { comment: string }) => {
-    if (!id) return;
-
-    Axios.post(`/posts/comment/${id}`, { text: data.comment }).then(() => {
-      reset();
-      Axios.get(`/posts/${id}`).then((res) => {
-        const data = res.data.payload;
-        setPost(data);
-      });
-    });
+  const goBack = () => {
+    // A page opened directly (no history inside the app) falls back to the feed
+    if (window.history.state?.idx > 0) navigate(-1);
+    else navigate("/profile/feed");
   };
 
-  const handleLike = (postId: number) => {
-    const previousLikeState = isLiked;
-    setIsLiked(!previousLikeState);
-
-    setPost((prevPost) => {
-      if (!prevPost) return null;
-      const currentLikesLength = prevPost.likes?.length || 0;
-      const newLikesLength = previousLikeState
-        ? currentLikesLength - 1
-        : currentLikesLength + 1;
-      const mockLikesArray = Array(newLikesLength > 0 ? newLikesLength : 0).fill({});
-      return {
-        ...prevPost,
-        likes: mockLikesArray as Post["likes"],
-      };
-    });
-
-    Axios.post(`/posts/react/${postId}`).catch(() => {
-      setIsLiked(previousLikeState);
-      setPost((prevPost) => {
-        if (!prevPost) return null;
-        const revertedLikesLength = previousLikeState
-          ? (prevPost.likes?.length || 1) - 1
-          : (prevPost.likes?.length || 0) + 1;
-        const revertedMockLikesArray = Array(revertedLikesLength > 0 ? revertedLikesLength : 0).fill({});
-        return {
-          ...prevPost,
-          likes: revertedMockLikesArray as Post["likes"],
-        };
-      });
-    });
+  const handleComment = (event: React.FormEvent) => {
+    event.preventDefault();
+    const value = text.trim();
+    if (!post || !value || sending) return;
+    setSending(true);
+    setCommentError("");
+    Axios.post<IResponse<PostComment | null>>(`/posts/comment/${post.id}`, { text: value })
+      .then((res) => {
+        setText("");
+        const created = res.data.payload;
+        if (created && typeof created === "object" && created.id !== undefined) {
+          const comment: PostComment = {
+            ...created,
+            content: created.content ?? value,
+            user: created.user ?? user,
+          };
+          setPost((current) =>
+            current
+              ? {
+                  ...current,
+                  comments: [...(current.comments ?? []).filter((item) => item.id !== comment.id), comment],
+                }
+              : current,
+          );
+        } else {
+          // The API did not return the comment: reload the post to show it
+          return Axios.get<IResponse<FeedPost | null>>(`/posts/${post.id}`).then((fresh) => {
+            if (fresh.data.payload) setPost(fresh.data.payload);
+          });
+        }
+      })
+      .catch((err) => setCommentError(apiError(err, "Could not send your comment. Try again.")))
+      .finally(() => setSending(false));
   };
+
+  const handleRemoveComment = (comment: PostComment) => {
+    if (!window.confirm("Delete this comment?")) return;
+    setRemovingId(comment.id);
+    setCommentError("");
+    Axios.delete(`/posts/comment/${comment.id}`)
+      .then(() =>
+        setPost((current) =>
+          current
+            ? { ...current, comments: (current.comments ?? []).filter((item) => item.id !== comment.id) }
+            : current,
+        ),
+      )
+      .catch((err) => setCommentError(apiError(err, "Could not delete the comment. Try again.")))
+      .finally(() => setRemovingId(null));
+  };
+
+  const handleDeletePost = (target: FeedPost) => {
+    if (!window.confirm("Delete this post? This cannot be undone.")) return;
+    setDeleting(true);
+    setActionError("");
+    Axios.delete(`/posts/${target.id}`)
+      .then(() => navigate("/profile/posts", { replace: true }))
+      .catch((err) => {
+        setActionError(apiError(err, "Could not delete the post. Try again."));
+        setDeleting(false);
+      });
+  };
+
+  const comments = post?.comments ?? [];
+  const ownPost = !!post && isOwnPost(post, user);
 
   return (
-    <div className="min-h-screen bg-gray-900 flex items-center justify-center p-6 sm:p-10 relative overflow-hidden">
-      {/* Background blobs - Dark Theme */}
-      <div className="absolute top-0 left-0 w-80 h-80 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute bottom-0 right-0 w-80 h-80 bg-gradient-to-br from-pink-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
+    <div className="page">
+      <button type="button" onClick={goBack} className="btn btn-ghost btn-sm mb-3 -ml-2">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        Back
+      </button>
+      <PageHeader title="Post" />
 
-      {post ? (
-        <form
-          onSubmit={handleSubmit(handleComment)}
-          className="relative w-full max-w-xl p-6 sm:p-10 rounded-3xl border border-gray-700/50 bg-gray-800/90 backdrop-blur-xl shadow-2xl shadow-gray-900/50 z-10 transition-all duration-500 hover:shadow-purple-500/30"
-        >
-          {/* Title */}
-          <h2 className="text-center text-3xl sm:text-4xl font-extrabold mb-8 bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent tracking-tight flex items-center justify-center gap-3">
-            <Sparkles className="w-8 h-8 text-purple-400" />
-            Post Details
-            <Sparkles className="w-8 h-8 text-purple-400" />
-          </h2>
+      {actionError && <ErrorBanner message={actionError} />}
 
-          {/* Image */}
-          <div className="overflow-hidden rounded-xl shadow-lg shadow-purple-900/40 relative transform hover:scale-[1.01] transition-transform duration-300">
-            <Image
-              src={post.picture}
-              className="w-full h-64 sm:h-80 object-cover"
-            />
-            <div className="absolute inset-0 bg-black/30 transition-opacity duration-300 hover:opacity-0"></div>
-            <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent px-5 py-5 text-white">
-              <p className="text-xl font-bold tracking-wider">{post.title}</p>
+      {loading ? (
+        <PostListSkeleton count={1} />
+      ) : !post ? (
+        <EmptyState
+          icon={FileQuestion}
+          title="Post unavailable"
+          description={loadError || "This post does not exist or was deleted."}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <button type="button" className="btn btn-secondary" onClick={fetchPost}>
+                Try again
+              </button>
+              <Link to="/profile/feed" className="btn btn-ghost">
+                Go to feed
+              </Link>
             </div>
-          </div>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          <PostCard
+            post={post}
+            user={user}
+            fallbackAuthor={post.userId === user.id ? user : null}
+            onChange={setPost}
+            onEdit={() => setEditing(true)}
+            onDelete={handleDeletePost}
+            deleting={deleting}
+          />
 
-          {/* Like & Comment row */}
-          <div className="flex justify-between text-gray-300 font-medium mt-6 text-base sm:text-lg">
-            {/* Like */}
-            <button
-              type="button"
-              onClick={() => handleLike(post.id)}
-              className="flex items-center space-x-2 p-2 rounded-full transition-all duration-200 transform hover:scale-[1.05] active:scale-[0.95] group"
-              aria-label="Like Post"
-            >
-              <Heart
-                className={`w-6 h-6 transition-all duration-300 ${
-                  isLiked
-                    ? "text-red-500 fill-red-500 transform scale-110"
-                    : "text-gray-300 group-hover:text-red-400 group-hover:fill-red-400"
-                }`}
-              />
-              <span className="text-white font-bold transition-colors duration-300 group-hover:text-red-300">
-                {post.likes?.length || 0} Likes
-              </span>
-            </button>
+          <section className="card" aria-labelledby="comments-title">
+            <div className="card-pad">
+              <h2 id="comments-title" className="section-title">
+                Comments
+                {comments.length > 0 && <span className="ml-2 text-sm font-normal text-muted">{comments.length}</span>}
+              </h2>
 
-            {/* Comment count */}
-            <div
-              onClick={() => setVisibleComment(!visibleComment)}
-              className="flex items-center space-x-2 p-2 rounded-full cursor-pointer hover:text-blue-400 transition-colors duration-300"
-            >
-              <MessageCircle className="w-6 h-6 text-blue-400" />
-              <p>{post.comments?.length || 0} Comments</p>
+              <form onSubmit={handleComment} className="mt-4 flex items-start gap-3">
+                <Avatar
+                  src={user.picture}
+                  name={`${user.name} ${user.surname}`}
+                  size="md"
+                  className="hidden sm:block"
+                />
+                <div className="min-w-0 flex-1">
+                  <label htmlFor="comment-text" className="sr-only">
+                    Your comment
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="comment-text"
+                      type="text"
+                      className={`input h-10 ${commentError ? "input-error" : ""}`}
+                      placeholder="Write a comment"
+                      autoComplete="off"
+                      value={text}
+                      onChange={(event) => setText(event.target.value)}
+                      disabled={sending}
+                    />
+                    <button type="submit" className="btn btn-primary" disabled={sending || !text.trim()}>
+                      {sending ? "Sending…" : "Send"}
+                    </button>
+                  </div>
+                  {commentError && (
+                    <p className="field-error" role="alert">
+                      {commentError}
+                    </p>
+                  )}
+                </div>
+              </form>
             </div>
-          </div>
 
-          {/* Comment input */}
-          <div className="mt-8 flex gap-3">
-            <input
-              type="text"
-              placeholder="Add a comment..."
-              {...register("comment", { required: true })}
-              className="flex-1 px-5 py-3 rounded-xl border border-gray-600/50 bg-gray-700/80 text-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-purple-500/50 transition-all duration-300"
-            />
-            <button
-              type="submit"
-              className="px-5 py-3 rounded-xl font-semibold text-white bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 shadow-lg shadow-purple-500/50 hover:shadow-purple-500/70 transition-all duration-300 transform hover:scale-[1.03] active:scale-[0.98]"
-            >
-              Post
-            </button>
-          </div>
+            <div className="divider" />
 
-          {/* Comment list */}
-          {visibleComment && (
-            <div className="mt-8 space-y-4 bg-gray-700/40 rounded-xl p-4 border border-gray-600/30">
-              {post.comments && post.comments.length > 0 ? (
-                post.comments.map((comment, index) => (
-                  <div
-                    key={index}
-                    className="p-3 bg-gray-800/80 rounded-lg border border-gray-600/30 hover:border-purple-500/50 transition-all duration-300 hover:shadow-lg hover:shadow-purple-500/20"
-                  >
-                    <div className="flex items-start gap-3">
-                      {comment && (
-                        <Image
-                          src={comment.user.picture}
-                          alt={comment.user.name}
-                          className="w-10 h-10 rounded-full object-cover border border-purple-400/50"
-                        />
+            {comments.length === 0 ? (
+              <div className="flex flex-col items-center px-6 py-10 text-center">
+                <div className="empty-icon">
+                  <MessageCircle className="h-6 w-6" aria-hidden="true" />
+                </div>
+                <h3 className="text-base font-semibold text-ink">No comments yet</h3>
+                <p className="mt-1 text-sm text-muted">Be the first to say something about this post.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-line">
+                {comments.map((comment) => {
+                  const author = comment.user;
+                  const name = author ? `${author.name} ${author.surname}`.trim() : "Unknown user";
+                  const link = author ? (author.id === user.id ? "/profile" : `/profile/${author.id}`) : null;
+                  const time = timeAgo(comment.createdAt);
+                  const canRemove = ownPost || author?.id === user.id;
+                  return (
+                    <li key={comment.id} className="flex items-start gap-3 px-4 py-3 sm:px-5">
+                      {link ? (
+                        <Link to={link} className="shrink-0" aria-label={name}>
+                          <Avatar src={author?.picture} name={name} size="sm" />
+                        </Link>
+                      ) : (
+                        <Avatar name={name} size="sm" />
                       )}
-                      <div>
-                        <p className="font-semibold text-purple-300">
-                          {comment.user?.name || "Unknown Traveler"}
-                        </p>
-                        <p className="text-gray-300 mt-1 text-sm leading-relaxed">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline gap-2">
+                          {link ? (
+                            <Link to={link} className="truncate text-sm font-semibold text-ink hover:underline">
+                              {name}
+                            </Link>
+                          ) : (
+                            <span className="truncate text-sm font-semibold text-ink">{name}</span>
+                          )}
+                          {time && <span className="shrink-0 text-[13px] text-muted">{time}</span>}
+                        </div>
+                        <p className="mt-0.5 text-[15px] break-words whitespace-pre-wrap text-body">
                           {comment.content}
                         </p>
-                        <p className="text-xs text-gray-500 mt-1">
-                        </p>
                       </div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="flex flex-col items-center gap-2 text-gray-400 text-center italic">
-                  <Rocket className="w-8 h-8" />
-                  <p>No comments yet — be the first to leave one!</p>
-                </div>
-              )}
-            </div>
-          )}
-        </form>
-      ) : (
-        <div className="flex flex-col items-center justify-center p-10 bg-gray-800/70 rounded-xl shadow-2xl shadow-purple-900/50">
-          <svg
-            className="animate-spin h-8 w-8 text-white mb-3"
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              className="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              strokeWidth="4"
-            ></circle>
-            <path
-              className="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            ></path>
-          </svg>
-          <p className="text-xl font-semibold text-white tracking-wide mt-2">
-            Warping in post data...
-          </p>
+                      {canRemove && (
+                        <button
+                          type="button"
+                          className="icon-btn -my-1 hover:bg-danger-soft hover:text-danger"
+                          aria-label="Delete comment"
+                          title="Delete comment"
+                          disabled={removingId === comment.id}
+                          onClick={() => handleRemoveComment(comment)}
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
+      )}
+
+      {editing && post && (
+        <EditPostModal
+          post={post}
+          onClose={() => setEditing(false)}
+          onSaved={(saved) => {
+            setPost(saved);
+            setEditing(false);
+          }}
+        />
       )}
     </div>
   );

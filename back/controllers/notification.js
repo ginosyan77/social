@@ -1,45 +1,46 @@
-import notificationModel from '../models/notification.js'
+import prisma from '../lib/prisma.js'
+import { publicUser, toId } from '../lib/helpers.js'
 
 class NotificationController {
-    getAll(req, res) {
-        const userId = req.user.id
-        let notifications = notificationModel.findWhere({ userId })
-        
-        // Sort by createdAt (newest first)
-        notifications = notifications.sort((a, b) => {
-            const dateA = a.createdAt || 0
-            const dateB = b.createdAt || 0
-            return dateB - dateA
+    async getAll(req, res) {
+        const notifications = await prisma.notification.findMany({
+            where: { userId: req.user.id },
+            include: {
+                fromUser: { select: publicUser },
+                post: { select: { id: true, picture: true, title: true, userId: true } },
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 100,
         })
-        
-        return res.send({ status: 'ok', payload: notifications })
+
+        const payload = notifications.map(({ post, ...notification }) => ({
+            ...notification,
+            ...(post ? { post } : {}),
+        }))
+        return res.send({ status: 'ok', payload })
     }
 
-    markAsRead(req, res) {
-        const { id } = req.params
-        const userId = req.user.id
-        
-        const notification = notificationModel.findOne({ id, userId })
-        if (!notification) {
+    async markAsRead(req, res) {
+        const id = toId(req.params.id)
+        const result = id
+            ? await prisma.notification.updateMany({ where: { id, userId: req.user.id }, data: { read: 1 } })
+            : { count: 0 }
+
+        if (!result.count) {
             return res.send({ status: 'error', message: 'notification not found' })
         }
-        
-        notificationModel.update({ id }, { read: 1 })
         return res.send({ status: 'ok' })
     }
 
-    markAllAsRead(req, res) {
-        const userId = req.user.id
-        notificationModel.update({ userId, read: 0 }, { read: 1 })
+    async markAllAsRead(req, res) {
+        await prisma.notification.updateMany({ where: { userId: req.user.id, read: 0 }, data: { read: 1 } })
         return res.send({ status: 'ok' })
     }
 
-    getUnreadCount(req, res) {
-        const userId = req.user.id
-        const notifications = notificationModel.findWhere({ userId, read: 0 })
-        return res.send({ status: 'ok', payload: notifications.length })
+    async getUnreadCount(req, res) {
+        const count = await prisma.notification.count({ where: { userId: req.user.id, read: 0 } })
+        return res.send({ status: 'ok', payload: count })
     }
 }
 
 export default new NotificationController()
-

@@ -1,159 +1,154 @@
 import { useEffect, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import { UserCheck } from "lucide-react";
 import { Axios } from "../../lib/api";
-import { IResponse, IUser } from "../../types";
-import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
-import { UserPlus, Frown } from "lucide-react";
+import { IContext, IResponse, IUser } from "../../types";
+import { Avatar, EmptyState, Loader, PageHeader } from "../../components/ui";
 
 export const Followings = () => {
-  const [account, setAccount] = useState<IUser[]>();
-  const [isLoading, setIsLoading] = useState(false);
+  const { user, setUser } = useOutletContext<IContext>();
+  const [following, setFollowing] = useState<IUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState("");
 
-  useEffect(() => {
-    setIsLoading(true);
+  const loadFollowing = () => {
+    setLoading(true);
+    setError("");
     Axios.get<IResponse<IUser[]>>("/following")
       .then((res) => {
-        setAccount(res.data.payload || res.data);
-        setIsLoading(false);
+        const payload = res.data.payload;
+        setFollowing(Array.isArray(payload) ? payload : []);
       })
-      .catch(() => {
-        setIsLoading(false);
-      });
+      .catch(() => setError("We couldn't load the people you follow."))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadFollowing();
   }, []);
 
-  const handleUnfollow = (id: number) => {
-    setIsLoading(true);
-    Axios.post(`/account/follow/${id}`)
-      .then(() => {
-        setAccount(prev => prev?.filter(user => user.id !== id));
-        setIsLoading(false);
-      })
-      .catch(() => {
-        setIsLoading(false);
-      });
+  const handleUnfollow = async (id: number) => {
+    if (busyId !== null) return;
+    setBusyId(id);
+    setActionError("");
+    try {
+      const res = await Axios.post<IResponse>(`/account/follow/${id}`);
+      if (res.data.status === "error") {
+        setActionError(res.data.message || "We couldn't unfollow this person.");
+        return;
+      }
+      // The endpoint is a toggle: only drop the row when the server really unfollowed
+      if (res.data.message === "following" || res.data.message === "requested") {
+        loadFollowing();
+        return;
+      }
+      setFollowing((prev) => prev.filter((item) => item.id !== id));
+      setUser({ ...user, following: (user.following || []).filter((item) => item.id !== id) });
+    } catch {
+      setActionError("We couldn't unfollow this person. Please try again.");
+    } finally {
+      setBusyId(null);
+      setConfirmId(null);
+    }
   };
 
   return (
-    <div className="min-h-screen page-container bg-gray-900 transition-colors duration-700 relative overflow-hidden flex items-center justify-center">
-      <style>{`
-        @keyframes subtle-float {
-          0%, 100% { transform: translate(0, 0) scale(1); }
-          50% { transform: translate(10px, -10px) scale(1.01); }
+    <div className="page">
+      <PageHeader
+        title="Following"
+        subtitle={
+          loading || error
+            ? "People you follow"
+            : `You follow ${following.length} ${following.length === 1 ? "person" : "people"}`
         }
-        .animate-subtle-float {
-          animation: subtle-float 15s ease-in-out infinite;
-        }
-      `}</style>
-      
-      {/* Background Decorative elements - միասնական գույներ */}
-      <div className="absolute -top-40 -left-40 w-96 h-96 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl animate-subtle-float"></div>
-      <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-gradient-to-br from-purple-500/20 to-pink-500/20 rounded-full blur-3xl animate-subtle-float delay-1000"></div>
+      />
 
-      <motion.div
-        className="relative bg-gray-800/90 backdrop-blur-xl rounded-3xl shadow-3xl w-full max-w-xl p-10 overflow-hidden border border-gray-700/50 transform hover:shadow-4xl transition-shadow duration-500"
-        initial={{ opacity: 0, y: 70, scale: 0.9 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.8, ease: "easeOut" }}
-      >
-        {/* Gradient overlay - միասնական գույներ */}
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 via-purple-500/5 to-pink-500/5 pointer-events-none" />
+      {actionError && (
+        <p className="alert alert-error mb-4" role="alert">
+          {actionError}
+        </p>
+      )}
 
-        {/* Header */}
-        <div className="flex flex-col items-center space-y-7">
-          <motion.h1
-            initial={{ scale: 0.95 }}
-            animate={{ scale: 1 }}
-            transition={{ duration: 0.6 }}
-            className="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 drop-shadow-md"
-          >
-            <span className="flex items-center gap-3">
-              <UserPlus className="w-10 h-10" />
-              Following List
-            </span>
-          </motion.h1>
-          <p className="text-center max-w-md text-gray-400">
-            People you're currently following.
-          </p>
+      {loading ? (
+        <Loader label="Loading" />
+      ) : error ? (
+        <div className="alert alert-error items-center justify-between" role="alert">
+          <span>{error}</span>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={loadFollowing}>
+            Try again
+          </button>
         </div>
-
-        {/* Followings list or loader */}
-        <div className="space-y-4 mt-8">
-          {isLoading ? (
-            <div className="flex items-center justify-center gap-3 py-6">
-              <div className="w-6 h-6 border-4 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
-              <span className="text-gray-400">
-                Fetching your followings...
-              </span>
-            </div>
-          ) : account && account.length > 0 ? (
-            account.map((item, index) => (
-              <motion.div
-                key={item.id}
-                initial={{ opacity: 0, x: -70 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.6, delay: index * 0.12 }}
-                whileHover={{ scale: 1.03, x: 7, boxShadow: "0 10px 20px rgba(0,0,0,0.15)" }}
-                className="group flex items-center justify-between transition-all duration-300 bg-gray-800/70 shadow-xl shadow-gray-900/50 p-4 sm:p-5 rounded-2xl border-l-4 border-purple-500/70 hover:border-purple-400 hover:ring-2 ring-opacity-50 ring-purple-500"
-              >
-                 {/* Փոփոխություն: Ամբողջ տեղեկատվության բլոկը փաթաթված է Link-ով */}
-                <Link to={`/profile/${item.id}`} className="flex items-center space-x-4 flex-grow min-w-0">
-                  {/* Profile Picture */}
-                  <motion.div
-                    whileHover={{ scale: 1.05 }}
-                    className="relative flex-shrink-0"
-                  >
-                    <img
-                      src={
-                        item.picture
-                          ? import.meta.env.VITE_BASE + item.picture
-                          : import.meta.env.VITE_DEFAULT_PIC
-                      }
-                      className="w-16 h-16 rounded-full object-cover border-4 border-gray-800 shadow-xl ring-2 ring-purple-500/50"
-                    />
-                     <div className="absolute -inset-0.5 rounded-full border-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300 border-purple-400 blur-sm"></div>
-                  </motion.div>
-                  <div className="text-left truncate">
-                      <motion.p
-                        whileHover={{ x: 3 }}
-                        className="text-xl font-bold transition-colors duration-300 truncate text-gray-100 group-hover:text-purple-400"
-                      >
-                        {item.name} {item.surname}
-                      </motion.p>
-                      <p className="text-sm text-gray-400">
-                        @{item.name.toLowerCase()}_{item.id} 
-                      </p>
-                  </div>
+      ) : following.length === 0 ? (
+        <EmptyState
+          icon={UserCheck}
+          title="You aren't following anyone yet"
+          description="Follow people to see their posts in your feed."
+          action={
+            <Link to="/profile/search" className="btn btn-primary">
+              Find people
+            </Link>
+          }
+        />
+      ) : (
+        <ul className="card divide-y divide-line overflow-hidden">
+          {following.map((item) => {
+            const fullName = `${item.name} ${item.surname}`;
+            const confirming = confirmId === item.id;
+            const followsMe =
+              item.isFollowingYou ?? !!user.followers?.some((follower) => follower.id === item.id);
+            return (
+              <li key={item.id} className="list-row flex-wrap">
+                <Link to={`/profile/${item.id}`} className="shrink-0" tabIndex={-1} aria-hidden="true">
+                  <Avatar src={item.picture} name={fullName} />
                 </Link>
-
-                {/* Unfollow Button - Օգտագործում ենք նույն կոճակի ոճը (բայց կարմիր/վարդագույն գրադիենտով) */}
-                <motion.button
-                  onClick={() => handleUnfollow(item.id)}
-                  whileHover={{ scale: 1.08 }}
-                  whileTap={{ scale: 0.95 }}
-                  className={`px-6 py-2.5 rounded-full font-bold text-xs sm:text-sm transition-all duration-300 shadow-lg flex-shrink-0 ${
-                    isLoading ? "opacity-50 cursor-not-allowed" : ""
-                  } bg-gradient-to-r from-red-600 to-pink-600 text-white hover:from-red-700 hover:to-pink-700 shadow-red-500/30`}
-                  disabled={isLoading}
-                >
-                  Unfollow
-                </motion.button>
-              </motion.div>
-            ))
-          ) : (
-            <div className="py-10 text-center">
-              <div className="flex flex-col items-center gap-3">
-                <Frown className="w-12 h-12 text-gray-500" />
-                <p className="text-xl font-medium text-gray-500">
-                  You aren't following anyone yet...
-                </p>
-              </div>
-              <p className="mt-2 text-gray-400">
-                Find someone great to follow!
-              </p>
-            </div>
-          )}
-        </div>
-      </motion.div>
+                <div className="min-w-0 flex-1">
+                  <Link
+                    to={`/profile/${item.id}`}
+                    className="block truncate text-[15px] font-semibold text-ink hover:underline"
+                  >
+                    {fullName}
+                  </Link>
+                  <p className="truncate text-[13px] text-muted">{followsMe ? "Follows you back" : "Following"}</p>
+                </div>
+                {confirming ? (
+                  <div className="ml-auto flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setConfirmId(null)}
+                      disabled={busyId !== null}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger-soft"
+                      onClick={() => handleUnfollow(item.id)}
+                      disabled={busyId !== null}
+                      autoFocus
+                    >
+                      {busyId === item.id ? "Unfollowing…" : "Unfollow"}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary shrink-0"
+                    onClick={() => setConfirmId(item.id)}
+                    disabled={busyId !== null}
+                    aria-label={`Unfollow ${fullName}`}
+                  >
+                    Unfollow
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 };

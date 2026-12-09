@@ -1,113 +1,104 @@
-import messageModel from '../models/message.js'
-import userModel from '../models/user.js'
-import blockModel from '../models/block.js'
+import prisma from '../lib/prisma.js'
+import { publicUser, toId } from '../lib/helpers.js'
+
+const withPeople = {
+    sender: { select: publicUser },
+    receiver: { select: publicUser },
+}
 
 class MessageController {
-    sendMessage(req, res) {
+    async sendMessage(req, res) {
         const senderId = req.user.id
-        const { receiverId, content } = req.body
+        const receiverId = toId(req.body?.receiverId)
+        const content = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
 
         if (!receiverId || !content) {
             return res.status(400).send({ status: 'error', message: 'receiverId and content are required' })
         }
-
-        // Check if blocked
-        const isBlocked = blockModel.findOne({ user: receiverId, blocked: senderId })
-        if (isBlocked) {
-            return res.status(403).send({ status: 'error', message: 'you are blocked by this user' })
+        if (receiverId === senderId) {
+            return res.status(400).send({ status: 'error', message: 'you cannot message yourself' })
         }
 
-        const message = {
-            senderId,
-            receiverId,
-            content,
-            read: 0
+        const receiver = await prisma.user.findUnique({ where: { id: receiverId } })
+        if (!receiver) {
+            return res.status(404).send({ status: 'error', message: 'no such user' })
         }
 
-        const row = messageModel.insert(message)
-        const createdMessage = messageModel.findOne({ id: row.lastInsertRowid })
+        const block = await prisma.block.findFirst({
+            where: {
+                OR: [
+                    { user: receiverId, blocked: senderId },
+                    { user: senderId, blocked: receiverId },
+                ],
+            },
+        })
+        if (block) {
+            const message = block.user === senderId ? 'unblock this user to send a message' : 'you are blocked by this user'
+            return res.status(403).send({ status: 'error', message })
+        }
 
-        return res.send({ status: 'ok', payload: createdMessage })
+        const created = await prisma.message.create({
+            data: { senderId, receiverId, content, read: 0 },
+            include: withPeople,
+        })
+        return res.send({ status: 'ok', payload: created })
     }
 
-    getConversation(req, res) {
-        const userId = req.user.id
-        const { otherUserId } = req.params
+    async getConversation(req, res) {
+        const me = req.user.id
+        const other = toId(req.params.otherUserId)
+        if (!other) {
+            return res.send({ status: 'ok', payload: [] })
+        }
 
-        const messages = messageModel.findWhere({
-            senderId: userId,
-            receiverId: otherUserId
-        }).concat(
-            messageModel.findWhere({
-                senderId: otherUserId,
-                receiverId: userId
-            })
-        )
-
-        // Sort by createdAt
-        messages.sort((a, b) => a.createdAt - b.createdAt)
-
+        const messages = await prisma.message.findMany({
+            where: {
+                OR: [
+                    { senderId: me, receiverId: other },
+                    { senderId: other, receiverId: me },
+                ],
+            },
+            include: withPeople,
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        })
         return res.send({ status: 'ok', payload: messages })
     }
 
-    getConversations(req, res) {
-        const userId = req.user.id
-
-        // Get all unique users that have conversations with current user
-        const sentMessages = messageModel.findWhere({ senderId: userId })
-        const receivedMessages = messageModel.findWhere({ receiverId: userId })
-
-        const userIds = new Set()
-        sentMessages.forEach(msg => userIds.add(msg.receiverId))
-        receivedMessages.forEach(msg => userIds.add(msg.senderId))
-
-        const conversations = []
-        userIds.forEach(otherUserId => {
-            const lastMessage = [...sentMessages, ...receivedMessages]
-                .filter(msg => 
-                    (msg.senderId === userId && msg.receiverId === otherUserId) ||
-                    (msg.senderId === otherUserId && msg.receiverId === userId)
-                )
-                .sort((a, b) => b.createdAt - a.createdAt)[0]
-
-            const unreadCount = receivedMessages.filter(msg => 
-                msg.senderId === otherUserId && msg.read === 0
-            ).length
-
-            conversations.push({
-                user: userModel.findOne({ id: otherUserId })?.omit('login', 'password'),
-                lastMessage,
-                unreadCount
-            })
+    async getConversations(req, res) {
+        const me = req.user.id
+        const messages = await prisma.message.findMany({
+            where: { OR: [{ senderId: me }, { receiverId: me }] },
+            include: withPeople,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         })
 
-        // Sort by last message time
-        conversations.sort((a, b) => {
-            const timeA = a.lastMessage?.createdAt || 0
-            const timeB = b.lastMessage?.createdAt || 0
-            return timeB - timeA
+        // Messages are newest first, so the first one seen per person is the last message.
+        const conversations = new Map()
+        messages.forEach(({ sender, receiver, ...message }) => {
+            const other = message.senderId === me ? receiver : sender
+            if (!other) return
+
+            if (!conversations.has(other.id)) {
+                conversations.set(other.id, { user: other, lastMessage: message, unreadCount: 0 })
+            }
+            if (message.receiverId === me && message.read === 0) {
+                conversations.get(other.id).unreadCount += 1
+            }
         })
 
-        return res.send({ status: 'ok', payload: conversations })
+        return res.send({ status: 'ok', payload: [...conversations.values()] })
     }
 
-    markAsRead(req, res) {
-        const userId = req.user.id
-        const { otherUserId } = req.params
-
-        const messages = messageModel.findWhere({
-            senderId: otherUserId,
-            receiverId: userId,
-            read: 0
-        })
-
-        messages.forEach(msg => {
-            messageModel.update({ id: msg.id }, { read: 1 })
-        })
-
+    async markAsRead(req, res) {
+        const other = toId(req.params.otherUserId)
+        if (other) {
+            await prisma.message.updateMany({
+                where: { senderId: other, receiverId: req.user.id, read: 0 },
+                data: { read: 1 },
+            })
+        }
         return res.send({ status: 'ok' })
     }
 }
 
 export default new MessageController()
-

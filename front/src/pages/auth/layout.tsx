@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Outlet, NavLink, Link, useLocation, useNavigate } from "react-router-dom";
 import { IRequest, IResponse, IUser } from "../../types";
+import axios from "axios";
 import { Axios } from "../../lib/api";
 import { Avatar } from "../../components/ui";
 import {
@@ -40,6 +41,8 @@ const Brand = () => (
   </Link>
 );
 
+const RETRY_DELAY_MS = 3000;
+
 export const Layout = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -47,15 +50,37 @@ export const Layout = () => {
   const [requestCount, setRequestCount] = useState<number>(0);
   const [notificationCount, setNotificationCount] = useState<number>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [serverDown, setServerDown] = useState(false);
 
   useEffect(() => {
-    Axios.get<IResponse>("/verify")
-      .then((res) => {
-        setUser(res.data.payload as IUser);
-      })
-      .catch(() => {
-        navigate("/login");
-      });
+    let cancelled = false;
+    let retryTimer: number | undefined;
+
+    const verify = () => {
+      Axios.get<IResponse>("/verify")
+        .then((res) => {
+          if (cancelled) return;
+          setServerDown(false);
+          setUser(res.data.payload as IUser);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          // Only an explicit "not authenticated" answer from the server ends the session.
+          // Network errors, crashes and 5xx responses keep the user signed in and retry.
+          if (axios.isAxiosError(err) && err.response?.status === 403) {
+            navigate("/login");
+            return;
+          }
+          setServerDown(true);
+          retryTimer = window.setTimeout(verify, RETRY_DELAY_MS);
+        });
+    };
+
+    verify();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimer);
+    };
   }, []);
 
   // Refresh the sidebar counters whenever the user moves to another page
@@ -155,6 +180,15 @@ export const Layout = () => {
       </div>
     </div>
   );
+
+  if (!user) {
+    return serverDown ? (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-canvas px-4 text-center" role="status">
+        <p className="text-base font-semibold text-ink">Can't reach the server</p>
+        <p className="text-sm text-muted">You are still signed in. Reconnecting…</p>
+      </div>
+    ) : null;
+  }
 
   return (
     user && (

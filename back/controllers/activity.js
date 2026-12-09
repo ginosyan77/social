@@ -1,142 +1,87 @@
-import followModel from '../models/follow.js'
-import likesModel from '../models/likes.js'
-import commentModel from '../models/comments.js'
-import repostModel from '../models/repost.js'
-import userModel from '../models/user.js'
-import postModel from '../models/post.js'
-import blockModel from '../models/block.js'
+import prisma from '../lib/prisma.js'
+import { publicUser, getBlockedIds } from '../lib/helpers.js'
+
+const PER_TYPE = 50
+const newestFirst = [{ createdAt: 'desc' }, { id: 'desc' }]
+const postPreview = { select: { id: true, picture: true, title: true, userId: true } }
 
 class ActivityController {
-    getActivity(req, res) {
-        const userId = req.user.id
+    /** What the people you follow have been doing: likes, comments, follows and reposts. */
+    async getActivity(req, res) {
+        const me = req.user.id
         const { type } = req.query // 'all', 'likes', 'comments', 'follows', 'reposts'
-        
-        // Get all users that current user follows
-        const following = followModel.findWhere({ userId })
-        const followingIds = following.map(f => f.follows)
-        
-        if (followingIds.length === 0) {
+        const wants = kind => !type || type === 'all' || type === kind
+
+        const blockedIds = await getBlockedIds(me)
+        const actorIds = req.user.following.map(user => user.id).filter(id => !blockedIds.includes(id))
+        if (!actorIds.length) {
             return res.send({ status: 'ok', payload: [] })
         }
-        
-        // Get blocked users
-        const blockedUsers = blockModel.findWhere({ user: userId })
-        const blockedIds = blockedUsers.map(b => b.blocked)
-        
-        const activities = []
-        
-        // Get likes activity
-        if (!type || type === 'all' || type === 'likes') {
-            followingIds.forEach(followedUserId => {
-                if (blockedIds.includes(followedUserId)) return
-                
-                const userLikes = likesModel.findWhere({ userId: followedUserId })
-                userLikes.forEach(like => {
-                    const post = postModel.findOne({ id: like.postId })
-                    if (post && post.userId != followedUserId) {
-                        const fromUser = userModel.findOne({ id: followedUserId })?.omit('login', 'password')
-                        activities.push({
-                            id: `like_${like.id}`,
-                            type: 'like',
-                            fromUser,
-                            post: {
-                                id: post.id,
-                                picture: post.picture,
-                                title: post.title
-                            },
-                            createdAt: like.id // Using ID as timestamp proxy
-                        })
-                    }
-                })
-            })
-        }
-        
-        // Get comments activity
-        if (!type || type === 'all' || type === 'comments') {
-            followingIds.forEach(followedUserId => {
-                if (blockedIds.includes(followedUserId)) return
-                
-                const userComments = commentModel.findWhere({ userId: followedUserId })
-                userComments.forEach(comment => {
-                    const post = postModel.findOne({ id: comment.postId })
-                    if (post && post.userId != followedUserId) {
-                        const fromUser = userModel.findOne({ id: followedUserId })?.omit('login', 'password')
-                        activities.push({
-                            id: `comment_${comment.id}`,
-                            type: 'comment',
-                            fromUser,
-                            post: {
-                                id: post.id,
-                                picture: post.picture,
-                                title: post.title
-                            },
-                            comment: {
-                                content: comment.content
-                            },
-                            createdAt: comment.id
-                        })
-                    }
-                })
-            })
-        }
-        
-        // Get follows activity
-        if (!type || type === 'all' || type === 'follows') {
-            followingIds.forEach(followedUserId => {
-                if (blockedIds.includes(followedUserId)) return
-                
-                const userFollows = followModel.findWhere({ userId: followedUserId })
-                userFollows.forEach(follow => {
-                    const followedUser = userModel.findOne({ id: follow.follows })?.omit('login', 'password')
-                    if (followedUser && follow.follows != followedUserId) {
-                        const fromUser = userModel.findOne({ id: followedUserId })?.omit('login', 'password')
-                        activities.push({
-                            id: `follow_${follow.id}`,
-                            type: 'follow',
-                            fromUser,
-                            targetUser: followedUser,
-                            createdAt: follow.id
-                        })
-                    }
-                })
-            })
-        }
-        
-        // Get reposts activity
-        if (!type || type === 'all' || type === 'reposts') {
-            followingIds.forEach(followedUserId => {
-                if (blockedIds.includes(followedUserId)) return
-                
-                const userReposts = repostModel.findWhere({ userId: followedUserId })
-                userReposts.forEach(repost => {
-                    const post = postModel.findOne({ id: repost.postId })
-                    if (post && post.userId != followedUserId) {
-                        const fromUser = userModel.findOne({ id: followedUserId })?.omit('login', 'password')
-                        activities.push({
-                            id: `repost_${repost.id}`,
-                            type: 'repost',
-                            fromUser,
-                            post: {
-                                id: post.id,
-                                picture: post.picture,
-                                title: post.title
-                            },
-                            createdAt: repost.createdAt || repost.id
-                        })
-                    }
-                })
-            })
-        }
-        
-        // Sort by createdAt (newest first)
-        activities.sort((a, b) => b.createdAt - a.createdAt)
-        
-        // Limit to 50 most recent
-        const limitedActivities = activities.slice(0, 50)
-        
-        return res.send({ status: 'ok', payload: limitedActivities })
+
+        const byActors = { userId: { in: actorIds } }
+        const [likes, comments, follows, reposts] = await Promise.all([
+            wants('likes')
+                ? prisma.like.findMany({ where: byActors, include: { liker: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
+                : [],
+            wants('comments')
+                ? prisma.comment.findMany({ where: byActors, include: { author: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
+                : [],
+            wants('follows')
+                ? prisma.follow.findMany({
+                      where: { ...byActors, follows: { notIn: blockedIds } },
+                      include: { follower: { select: publicUser }, target: { select: publicUser } },
+                      orderBy: newestFirst,
+                      take: PER_TYPE,
+                  })
+                : [],
+            wants('reposts')
+                ? prisma.repost.findMany({ where: byActors, include: { reposter: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
+                : [],
+        ])
+
+        // Reactions to one's own posts are not interesting, and blocked authors stay hidden.
+        const onOthersPost = row => row.post && row.post.userId !== row.userId && !blockedIds.includes(row.post.userId)
+        const preview = post => ({ id: post.id, picture: post.picture, title: post.title })
+
+        const activities = [
+            ...likes.filter(onOthersPost).map(like => ({
+                id: `like_${like.id}`,
+                type: 'like',
+                fromUser: like.liker,
+                post: preview(like.post),
+                createdAt: like.createdAt,
+            })),
+            ...comments.filter(onOthersPost).map(comment => ({
+                id: `comment_${comment.id}`,
+                type: 'comment',
+                fromUser: comment.author,
+                post: preview(comment.post),
+                comment: { content: comment.content },
+                createdAt: comment.createdAt,
+            })),
+            ...follows
+                .filter(follow => follow.target && follow.follows !== follow.userId)
+                .map(follow => ({
+                    id: `follow_${follow.id}`,
+                    type: 'follow',
+                    fromUser: follow.follower,
+                    targetUser: follow.target,
+                    createdAt: follow.createdAt,
+                })),
+            ...reposts.filter(onOthersPost).map(repost => ({
+                id: `repost_${repost.id}`,
+                type: 'repost',
+                fromUser: repost.reposter,
+                post: preview(repost.post),
+                createdAt: repost.createdAt,
+            })),
+        ]
+            .filter(activity => activity.fromUser)
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+            .slice(0, PER_TYPE)
+
+        return res.send({ status: 'ok', payload: activities })
     }
 }
 
 export default new ActivityController()
-
