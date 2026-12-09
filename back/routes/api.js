@@ -647,6 +647,18 @@ router.get('/search-all/:text', authMiddleware, h(userController.searchAll))
 
 /**
  * @swagger
+ * /discover:
+ *   get:
+ *     summary: Suggestions for the search page (people to follow, popular hashtags, photos)
+ *     tags: [Search]
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:{people:[], posts:[], hashtags:[{tag, count}]}}</code>
+ */
+router.get('/discover', authMiddleware, h(userController.discover))
+
+/**
+ * @swagger
  * /block/:id:
  *   post:
  *     summary: blocks the user

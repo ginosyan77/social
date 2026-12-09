@@ -267,6 +267,81 @@ class UserController {
         res.send({ status: 'ok', payload: { users, posts, hashtags } })
     }
 
+    /** What the search page shows before a query: people to follow, popular hashtags, photos to explore. */
+    async discover(req, res) {
+        const viewer = req.user
+        const blockedIds = await getBlockedIds(viewer.id)
+        const followingIds = viewer.following.map(user => user.id)
+        const dayAgo = Math.floor(Date.now() / 1000) - 30 * 24 * 3600
+
+        const [candidates, photoPosts, recentPosts] = await Promise.all([
+            prisma.user.findMany({
+                where: { id: { notIn: [viewer.id, ...blockedIds, ...followingIds] } },
+                select: {
+                    ...publicUser,
+                    _count: { select: { followers: true, posts: true } },
+                    // Followers of this person that the viewer follows: "followed by ..."
+                    followers: {
+                        where: { userId: { in: followingIds } },
+                        select: { follower: { select: publicUser } },
+                        take: 30,
+                    },
+                },
+                take: 60,
+            }),
+            prisma.post.findMany({
+                where: { AND: [await visiblePostsWhere(viewer), { picture: { not: null }, userId: { not: viewer.id } }] },
+                select: {
+                    id: true, title: true, picture: true, createdAt: true,
+                    author: { select: publicUser },
+                    _count: { select: { likes: true, comments: true } },
+                },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+                take: 80,
+            }),
+            prisma.post.findMany({
+                where: { AND: [await visiblePostsWhere(viewer), { title: { contains: '#' } }] },
+                select: { title: true, createdAt: true },
+                orderBy: { id: 'desc' },
+                take: 400,
+            }),
+        ])
+
+        const followerIds = new Set(viewer.followers.map(user => user.id))
+        const ranked = candidates
+            .map(({ _count, followers, ...user }) => ({
+                ...user,
+                followersCount: _count.followers,
+                postsCount: _count.posts,
+                mutualCount: followers.length,
+                mutuals: followers.slice(0, 3).map(row => row.follower).filter(Boolean),
+                followsYou: followerIds.has(user.id),
+            }))
+            .sort((a, b) => b.mutualCount - a.mutualCount || Number(b.followsYou) - Number(a.followsYou) || b.followersCount - a.followersCount)
+            .slice(0, 12)
+        const people = (await withRelation(ranked, viewer))
+
+        // Photos: the most liked ones first, but only from the latest posts
+        const posts = photoPosts
+            .map(({ _count, ...post }) => ({ ...post, likesCount: _count.likes, commentsCount: _count.comments }))
+            .sort((a, b) => b.likesCount + b.commentsCount * 2 - (a.likesCount + a.commentsCount * 2))
+            .slice(0, 18)
+
+        const tagCounts = new Map()
+        for (const post of recentPosts) {
+            if (post.createdAt && post.createdAt < dayAgo) continue
+            for (const tag of new Set(extractHashtags(post.title).map(t => t.toLowerCase()))) {
+                tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1)
+            }
+        }
+        const hashtags = [...tagCounts.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 12)
+            .map(([tag, count]) => ({ tag, count }))
+
+        res.send({ status: 'ok', payload: { people, posts, hashtags } })
+    }
+
     async getAccount(req, res) {
         const id = toId(req.params.id)
         if (id === req.user.id) {
