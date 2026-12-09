@@ -14,5 +14,9 @@
     "db:studio": "pnpm --filter social run db:studio",
     "build": "pnpm --filter front run build"
   },
-  "packageManager": "pnpm@11.13.0"
+  "packageManager": "pnpm@11.13.0",
+  "devDependencies": {
+    "jest": "^30.5.2",
+    "puppeteer-core": "^26.0.0"
+  }
 }

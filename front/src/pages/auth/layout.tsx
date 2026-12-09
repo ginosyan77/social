@@ -19,9 +19,7 @@ import {
   MessageCircle,
   Search,
   Settings,
-  UserCheck,
   UserPlus,
-  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -145,8 +143,6 @@ export const Layout = () => {
       items: [
         { to: "/profile", icon: CircleUserRound, label: "Profile", end: true },
         { to: "/profile/posts", icon: GalleryVerticalEnd, label: "Posts" },
-        { to: "/profile/followers", icon: Users, label: "Followers" },
-        { to: "/profile/followings", icon: UserCheck, label: "Following" },
         { to: "/profile/settings", icon: Settings, label: "Settings" },
       ],
     },
