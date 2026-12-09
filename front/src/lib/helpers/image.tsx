@@ -6,7 +6,7 @@ type ImageProps = React.ImgHTMLAttributes<HTMLImageElement>
  * and an empty value falls back to the default profile picture.
  */
 export const mediaUrl = (src?: string | null): string => {
-    if (!src) return import.meta.env.VITE_DEFAULT_PIC
+    if (!src || src === 'null' || src === 'undefined') return import.meta.env.VITE_DEFAULT_PIC
     if (/^(https?:)?\/\//.test(src) || src.startsWith('data:') || src.startsWith('blob:')) return src
     return import.meta.env.VITE_BASE + src
 }

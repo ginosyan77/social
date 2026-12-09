@@ -15,6 +15,8 @@ const prisma = new PrismaClient({ datasourceUrl: process.env.DIRECT_URL || proce
 const OWNER_LOGIN = process.env.SEED_OWNER_LOGIN || 'gurgenginosyan1@gmail.com'
 const TAG = 'sn-rich-'
 const STORY_DAYS = 30
+// Old sign-ups stored the strings "null" / "undefined" instead of an empty picture
+const missing = value => !value || value === 'null' || value === 'undefined'
 
 const HOUR = 3600
 const NOW = Math.floor(Date.now() / 1000)
@@ -179,12 +181,12 @@ async function main() {
     await prisma.comment.deleteMany({ where: { userId: owner.id, content: { in: OWNER_COMMENTS } } })
 
     // ── Profile pictures and covers where they are missing ──────
-    if (!owner.cover) await prisma.user.update({ where: { id: owner.id }, data: { cover: photo('owner-cover', 1200, 400) } })
-    if (!owner.picture) await prisma.user.update({ where: { id: owner.id }, data: { picture: photo('owner-avatar', 400, 400) } })
+    if (missing(owner.cover)) await prisma.user.update({ where: { id: owner.id }, data: { cover: photo('owner-cover', 1200, 400) } })
+    if (missing(owner.picture)) await prisma.user.update({ where: { id: owner.id }, data: { picture: photo('owner-avatar', 400, 400) } })
     for (const user of locals) {
         const data = {}
-        if (!user.picture) data.picture = photo(`avatar-${user.id}`, 400, 400)
-        if (!user.cover) data.cover = photo(`cover-${user.id}`, 1200, 400)
+        if (missing(user.picture)) data.picture = photo(`avatar-${user.id}`, 400, 400)
+        if (missing(user.cover)) data.cover = photo(`cover-${user.id}`, 1200, 400)
         if (Object.keys(data).length) await prisma.user.update({ where: { id: user.id }, data })
     }
 
