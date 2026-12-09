@@ -7,19 +7,37 @@ import messageController from '../controllers/message.js'
 import { authMiddleware, privateProfile } from '../lib/middleware.js';
 import multer from 'multer'
 import { nanoid } from 'nanoid';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { asyncHandler } from '../lib/helpers.js';
+
+const IMAGES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'images');
 const router = Router();
+
+// Wraps async controllers so a rejected promise reaches the error middleware.
+const h = asyncHandler
+
+const IMAGE_EXTENSIONS = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif' }
 
 const storage = multer.diskStorage({
     destination: function (req, file, cb) {
-      cb(null, 'public/images')
+      cb(null, IMAGES_DIR)
     },
     filename: function (req, file, cb) {
-      const uniqueSuffix = Date.now() + nanoid() + file.originalname
-      cb(null, file.fieldname + '-' + uniqueSuffix)
+      // Never trust the original file name: generate one and keep only a known extension.
+      cb(null, `${file.fieldname}-${Date.now()}${nanoid()}${IMAGE_EXTENSIONS[file.mimetype]}`)
     }
   })
-  
-  const upload = multer({ storage: storage })
+const upload = multer({
+    storage: storage,
+    limits: { fileSize: 8 * 1024 * 1024 },
+    fileFilter: function (req, file, cb) {
+      if (IMAGE_EXTENSIONS[file.mimetype]) return cb(null, true)
+      const error = new Error('Only JPG, PNG, WEBP, GIF or AVIF images can be uploaded.')
+      error.status = 400
+      cb(error)
+    }
+  })
 
 
 
@@ -52,7 +70,7 @@ const storage = multer.diskStorage({
  *         description: <code>{status:string,message?:string}</code>
  *       
  */
-router.post('/signup', userController.signupHandler)
+router.post('/signup', h(userController.signupHandler))
 /**
  * @swagger
  * /login:
@@ -77,7 +95,7 @@ router.post('/signup', userController.signupHandler)
  *         description: <code>{status:string,message?:string}</code>
  *       
  */
-router.post('/login', userController.loginHandler)
+router.post('/login', h(userController.loginHandler))
 /**
  * @swagger
  * /verify:
@@ -90,7 +108,7 @@ router.post('/login', userController.loginHandler)
  *       200:
  *         description: <code>{status:string, message?:string, payload:IUser}</code>
  */
-router.get('/verify',authMiddleware, userController.authHandler)
+router.get('/verify',authMiddleware, h(userController.authHandler))
 
 /**
  * @swagger
@@ -105,7 +123,7 @@ router.get('/verify',authMiddleware, userController.authHandler)
  *         description: <code>{status:string,message?:string, payload:IUser|null}</code>
  *       
  */
-router.post('/logout', authMiddleware, userController.logoutHandler)
+router.post('/logout', authMiddleware, h(userController.logoutHandler))
 
 /**
  * @swagger
@@ -155,7 +173,7 @@ router.post('/logout', authMiddleware, userController.logoutHandler)
  *         description: Internal server error.
  */
 
-router.patch('/update/password', authMiddleware, userController.passwordUpdate)
+router.patch('/update/password', authMiddleware, h(userController.passwordUpdate))
 /**
  * @swagger
  * /update/login:
@@ -210,7 +228,7 @@ router.patch('/update/password', authMiddleware, userController.passwordUpdate)
  *         description: Internal server error.
  */
 
-router.patch('/update/login', authMiddleware, userController.loginUpdate)
+router.patch('/update/login', authMiddleware, h(userController.loginUpdate))
 
 /**
  * @swagger
@@ -234,7 +252,7 @@ router.patch('/update/login', authMiddleware, userController.loginUpdate)
  *         description: <code>{status:string,message?:string, payload:string}</code>
  *       
  */
-router.patch('/profile/upload', authMiddleware, upload.single('picture'),  userController.profilePictureHandler)
+router.patch('/profile/upload', authMiddleware, upload.single('picture'),  h(userController.profilePictureHandler))
 
 
 /**
@@ -259,7 +277,7 @@ router.patch('/profile/upload', authMiddleware, upload.single('picture'),  userC
  *         description: <code>{status:string,message?:string, payload:string}</code>
  *       
  */
-router.patch('/cover/upload', authMiddleware, upload.single('cover'),  userController.coverPictureHandler)
+router.patch('/cover/upload', authMiddleware, upload.single('cover'),  h(userController.coverPictureHandler))
 /**
  * @swagger
  * /posts:
@@ -285,7 +303,7 @@ router.patch('/cover/upload', authMiddleware, upload.single('cover'),  userContr
  *         description: <code>{status:string,message?:string, payload:IPost}</code>
  *       
  */
-router.post('/posts', authMiddleware, upload.single('photo'),  postController.addHandler)
+router.post('/posts', authMiddleware, upload.single('photo'),  h(postController.addHandler))
 
 /**
  * @swagger
@@ -300,7 +318,7 @@ router.post('/posts', authMiddleware, upload.single('photo'),  postController.ad
  *         description: <code>{status:string,message?:string}</code>
  *       
  */
-router.post('/posts/react/:id', authMiddleware, privateProfile,  postController.reactPost)
+router.post('/posts/react/:id', authMiddleware, privateProfile,  h(postController.reactPost))
 
 /**
  * @swagger
@@ -324,7 +342,7 @@ router.post('/posts/react/:id', authMiddleware, privateProfile,  postController.
  *         description: <code>{status:string,message?:string, payload:IComment}</code>
  *       
  */
-router.post('/posts/comment/:id', authMiddleware, privateProfile,  postController.addComment)
+router.post('/posts/comment/:id', authMiddleware, privateProfile,  h(postController.addComment))
 
 /**
  * @swagger
@@ -339,7 +357,7 @@ router.post('/posts/comment/:id', authMiddleware, privateProfile,  postControlle
  *         description: <code>{status:string,message?:string}</code>
  *       
  */
-router.delete('/posts/comment/:id', authMiddleware,  postController.handleDeleteComment)
+router.delete('/posts/comment/:id', authMiddleware,  h(postController.handleDeleteComment))
 
 /**
  * @swagger
@@ -353,7 +371,7 @@ router.delete('/posts/comment/:id', authMiddleware,  postController.handleDelete
  *       200:
  *         description: <code>{status:string, payload:IPost[]}</code>
  */
-router.get('/posts',authMiddleware, postController.getAll)
+router.get('/posts',authMiddleware, h(postController.getAll))
 
 /**
  * @swagger
@@ -367,7 +385,7 @@ router.get('/posts',authMiddleware, postController.getAll)
  *       200:
  *         description: <code>{status:string, payload:IPost[]}</code>
  */
-router.get('/feed', authMiddleware, postController.getFeed)
+router.get('/feed', authMiddleware, h(postController.getFeed))
 
 /**
  * @swagger
@@ -381,7 +399,7 @@ router.get('/feed', authMiddleware, postController.getFeed)
  *       200:
  *         description: <code>{status:string, payload:{IPost[], tags:string[]}</code>
  */
-router.get('/hashtag/:hash',authMiddleware, postController.getByHash)
+router.get('/hashtag/:hash',authMiddleware, h(postController.getByHash))
 /**
  * @swagger
  * /posts/:id:
@@ -394,7 +412,7 @@ router.get('/hashtag/:hash',authMiddleware, postController.getByHash)
  *       200:
  *         description: <code>{status:string, payload:IPost}</code>
  */
-router.get('/posts/:id', authMiddleware, privateProfile, postController.getPost)
+router.get('/posts/:id', authMiddleware, privateProfile, h(postController.getPost))
 /**
  * @swagger
  * /posts/:id:
@@ -407,7 +425,7 @@ router.get('/posts/:id', authMiddleware, privateProfile, postController.getPost)
  *       200:
  *         description: <code>{status:string}</code>
  */
-router.delete('/posts/:id', authMiddleware, postController.handleDelete)
+router.delete('/posts/:id', authMiddleware, h(postController.handleDelete))
 
 /**
  * @swagger
@@ -430,7 +448,7 @@ router.delete('/posts/:id', authMiddleware, postController.handleDelete)
  *       200:
  *         description: <code>{status:string, payload:IPost}</code>
  */
-router.patch('/posts/:id', authMiddleware, postController.handleUpdate)
+router.patch('/posts/:id', authMiddleware, h(postController.handleUpdate))
 
 /**
  * @swagger
@@ -444,7 +462,7 @@ router.patch('/posts/:id', authMiddleware, postController.handleUpdate)
  *       200:
  *         description: <code>{status:string, payload:string}</code>
  */
-router.post('/posts/repost/:id', authMiddleware, postController.repost)
+router.post('/posts/repost/:id', authMiddleware, h(postController.repost))
 
 /**
  * @swagger
@@ -458,7 +476,7 @@ router.post('/posts/repost/:id', authMiddleware, postController.repost)
  *       200:
  *         description: <code>{status:string, payload:{posts:[], hashtags:[]}}</code>
  */
-router.get('/trending', authMiddleware, postController.getTrending)
+router.get('/trending', authMiddleware, h(postController.getTrending))
 
 /**
  * @swagger
@@ -481,7 +499,7 @@ router.get('/trending', authMiddleware, postController.getTrending)
  *       200:
  *         description: <code>{status:string, payload:IStory}</code>
  */
-router.post('/stories', authMiddleware, upload.single('photo'), postController.addStory)
+router.post('/stories', authMiddleware, upload.single('photo'), h(postController.addStory))
 
 /**
  * @swagger
@@ -495,7 +513,7 @@ router.post('/stories', authMiddleware, upload.single('photo'), postController.a
  *       200:
  *         description: <code>{status:string, payload:IStory[]}</code>
  */
-router.get('/stories', authMiddleware, postController.getStories)
+router.get('/stories', authMiddleware, h(postController.getStories))
 
 /**
  * @swagger
@@ -520,7 +538,7 @@ router.get('/stories', authMiddleware, postController.getStories)
  *       200:
  *         description: <code>{status:string, payload:IMessage}</code>
  */
-router.post('/messages', authMiddleware, messageController.sendMessage)
+router.post('/messages', authMiddleware, h(messageController.sendMessage))
 
 /**
  * @swagger
@@ -534,7 +552,7 @@ router.post('/messages', authMiddleware, messageController.sendMessage)
  *       200:
  *         description: <code>{status:string, payload:IConversation[]}</code>
  */
-router.get('/messages/conversations', authMiddleware, messageController.getConversations)
+router.get('/messages/conversations', authMiddleware, h(messageController.getConversations))
 
 /**
  * @swagger
@@ -548,7 +566,7 @@ router.get('/messages/conversations', authMiddleware, messageController.getConve
  *       200:
  *         description: <code>{status:string, payload:IMessage[]}</code>
  */
-router.get('/messages/conversation/:otherUserId', authMiddleware, messageController.getConversation)
+router.get('/messages/conversation/:otherUserId', authMiddleware, h(messageController.getConversation))
 
 /**
  * @swagger
@@ -562,7 +580,7 @@ router.get('/messages/conversation/:otherUserId', authMiddleware, messageControl
  *       200:
  *         description: <code>{status:string}</code>
  */
-router.patch('/messages/read/:otherUserId', authMiddleware, messageController.markAsRead)
+router.patch('/messages/read/:otherUserId', authMiddleware, h(messageController.markAsRead))
 
 /**
  * @swagger
@@ -583,7 +601,7 @@ router.patch('/messages/read/:otherUserId', authMiddleware, messageController.ma
  *       200:
  *         description: <code>{status:string, payload:IActivity[]}</code>
  */
-router.get('/activity', authMiddleware, activityController.getActivity)
+router.get('/activity', authMiddleware, h(activityController.getActivity))
 
 
 /**
@@ -598,7 +616,7 @@ router.get('/activity', authMiddleware, activityController.getActivity)
  *       200:
  *         description: <code>{status:string, payload:IUser[]}</code>
  */
-router.get('/search/:text',authMiddleware, userController.searchUsers)
+router.get('/search/:text',authMiddleware, h(userController.searchUsers))
 
 /**
  * @swagger
@@ -619,7 +637,7 @@ router.get('/search/:text',authMiddleware, userController.searchUsers)
  *       200:
  *         description: <code>{status:string, payload:{users:[], posts:[], hashtags:[]}}</code>
  */
-router.get('/search-all/:text', authMiddleware, userController.searchAll)
+router.get('/search-all/:text', authMiddleware, h(userController.searchAll))
 
 /**
  * @swagger
@@ -633,7 +651,7 @@ router.get('/search-all/:text', authMiddleware, userController.searchAll)
  *       200:
  *         description: <code>{status:string, payload:IUser[]}</code>
  */
-router.post('/block/:id',authMiddleware, userController.block)
+router.post('/block/:id',authMiddleware, h(userController.block))
 
 /**
  * @swagger
@@ -656,7 +674,7 @@ router.post('/block/:id',authMiddleware, userController.block)
  *       200:
  *         description: <code>{status:string, message:string}</code>
  */
-router.post('/report/:id', authMiddleware, userController.report)
+router.post('/report/:id', authMiddleware, h(userController.report))
 
 /**
  * @swagger
@@ -670,7 +688,7 @@ router.post('/report/:id', authMiddleware, userController.report)
  *       200:
  *         description: <code>{status:string, payload:IUser[]}</code>
  */
-router.get('/blocked', authMiddleware, userController.getBlocked)
+router.get('/blocked', authMiddleware, h(userController.getBlocked))
 /**
  * @swagger
  * /account/set:
@@ -684,7 +702,7 @@ router.get('/blocked', authMiddleware, userController.getBlocked)
  *         description: <code>{status:string,message?:string, payload:string}</code>
  *       
  */
-router.patch('/account/set', authMiddleware,  userController.changeStatus)
+router.patch('/account/set', authMiddleware,  h(userController.changeStatus))
 /**
  * @swagger
  * /account/:id:
@@ -697,7 +715,7 @@ router.patch('/account/set', authMiddleware,  userController.changeStatus)
  *       200:
  *         description: <code>{status:string, payload:IUser|null}</code>
  */
-router.get('/account/:id',authMiddleware, userController.getAccount)
+router.get('/account/:id',authMiddleware, h(userController.getAccount))
 
 
 /**
@@ -713,7 +731,7 @@ router.get('/account/:id',authMiddleware, userController.getAccount)
  *         description: <code>{status:string,message?:string, payload:IUser}</code>
  *       
  */
-router.post('/account/follow/:id', authMiddleware,  userController.follow)
+router.post('/account/follow/:id', authMiddleware,  h(userController.follow))
 
 /**
  * @swagger
@@ -743,7 +761,7 @@ router.post('/account/follow/:id', authMiddleware,  userController.follow)
  *         description: <code>{status:string,message?:string}</code>
  *       
  */
-router.patch('/requests/accept/:id', authMiddleware,  userController.accept)
+router.patch('/requests/accept/:id', authMiddleware,  h(userController.accept))
 
 /**
  * @swagger
@@ -758,7 +776,7 @@ router.patch('/requests/accept/:id', authMiddleware,  userController.accept)
  *         description: <code>{status:string,message?:string}</code>
  *       
  */
-router.patch('/requests/decline/:id', authMiddleware, userController.decline)
+router.patch('/requests/decline/:id', authMiddleware, h(userController.decline))
 
 
 /**
@@ -774,7 +792,7 @@ router.patch('/requests/decline/:id', authMiddleware, userController.decline)
  *         description: <code>{status:string,payload:IUser[]}</code>
  *       
  */
-router.get('/requests', authMiddleware, userController.getRequests)
+router.get('/requests', authMiddleware, h(userController.getRequests))
 
 /**
  * @swagger
@@ -789,7 +807,7 @@ router.get('/requests', authMiddleware, userController.getRequests)
  *         description: <code>{status:string,payload:IUser[]}</code>
  *       
  */
-router.get('/followers', authMiddleware, userController.getFollowers)
+router.get('/followers', authMiddleware, h(userController.getFollowers))
 
 /**
  * @swagger
@@ -804,7 +822,7 @@ router.get('/followers', authMiddleware, userController.getFollowers)
  *         description: <code>{status:string,payload:IUser[]}</code>
  *       
  */
-router.get('/following', authMiddleware, userController.getFollowings)
+router.get('/following', authMiddleware, h(userController.getFollowings))
 
 /**
  * @swagger
@@ -818,7 +836,7 @@ router.get('/following', authMiddleware, userController.getFollowings)
  *       200:
  *         description: <code>{status:string, payload:INotification[]}</code>
  */
-router.get('/notifications', authMiddleware, notificationController.getAll)
+router.get('/notifications', authMiddleware, h(notificationController.getAll))
 
 /**
  * @swagger
@@ -832,7 +850,7 @@ router.get('/notifications', authMiddleware, notificationController.getAll)
  *       200:
  *         description: <code>{status:string}</code>
  */
-router.patch('/notifications/read/:id', authMiddleware, notificationController.markAsRead)
+router.patch('/notifications/read/:id', authMiddleware, h(notificationController.markAsRead))
 
 /**
  * @swagger
@@ -846,7 +864,7 @@ router.patch('/notifications/read/:id', authMiddleware, notificationController.m
  *       200:
  *         description: <code>{status:string}</code>
  */
-router.patch('/notifications/read-all', authMiddleware, notificationController.markAllAsRead)
+router.patch('/notifications/read-all', authMiddleware, h(notificationController.markAllAsRead))
 
 /**
  * @swagger
@@ -860,7 +878,7 @@ router.patch('/notifications/read-all', authMiddleware, notificationController.m
  *       200:
  *         description: <code>{status:string, payload:number}</code>
  */
-router.get('/notifications/unread-count', authMiddleware, notificationController.getUnreadCount)
+router.get('/notifications/unread-count', authMiddleware, h(notificationController.getUnreadCount))
 
 
 
