@@ -73,7 +73,7 @@ export interface Post {
   id: number
   picture: string
   title: string
-  likes?: any[]
+  likes?: IUser[]
   comments?: IComment[]
   author?: IUser
   isLiked?: boolean
