@@ -1,237 +1,205 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Activity, Heart, MessageCircle, Repeat2, UserPlus, type LucideIcon } from "lucide-react";
 import { Axios } from "../../lib/api";
 import { IResponse } from "../../types";
-import { useNavigate } from "react-router-dom";
-import { Image } from "../../lib/helpers/image";
-import { Heart, MessageCircle, UserPlus, Repeat2, Filter, Activity } from "lucide-react";
+import { mediaUrl } from "../../lib/helpers/image";
+import { Avatar, EmptyState, Loader, PageHeader, timeAgo } from "../../components/ui";
 
-type ActivityType = 'all' | 'likes' | 'comments' | 'follows' | 'reposts';
+type ActivityFilter = "all" | "likes" | "comments" | "follows" | "reposts";
+type ActivityKind = "like" | "comment" | "follow" | "repost";
 
-interface IActivity {
-  id: string;
-  type: 'like' | 'comment' | 'follow' | 'repost';
-  fromUser: {
-    id: number;
-    name: string;
-    surname: string;
-    picture?: string;
-  };
-  post?: {
-    id: number;
-    picture?: string;
-    title?: string;
-  };
-  targetUser?: {
-    id: number;
-    name: string;
-    surname: string;
-    picture?: string;
-  };
-  comment?: {
-    content: string;
-  };
-  createdAt: number;
+interface ActivityUser {
+  id: number;
+  name: string;
+  surname: string;
+  picture?: string | null;
 }
 
+interface IActivity {
+  id: string | number;
+  type: ActivityKind;
+  fromUser?: ActivityUser | null;
+  post?: { id: number | string; picture?: string | null; title?: string | null } | null;
+  targetUser?: ActivityUser | null;
+  comment?: { content: string } | null;
+  createdAt: number | string;
+}
+
+const FILTERS: { type: ActivityFilter; label: string }[] = [
+  { type: "all", label: "All" },
+  { type: "likes", label: "Likes" },
+  { type: "comments", label: "Comments" },
+  { type: "follows", label: "Follows" },
+  { type: "reposts", label: "Reposts" },
+];
+
+const KIND: Record<ActivityKind, { icon: LucideIcon; className: string }> = {
+  like: { icon: Heart, className: "bg-like text-white" },
+  comment: { icon: MessageCircle, className: "bg-brand-600 text-white" },
+  follow: { icon: UserPlus, className: "bg-ink text-white" },
+  repost: { icon: Repeat2, className: "bg-success text-white" },
+};
+
+const fullName = (user?: ActivityUser | null) => (user ? `${user.name} ${user.surname}`.trim() : "Someone");
+
 export const ActivityFeed = () => {
-  const navigate = useNavigate();
   const [activities, setActivities] = useState<IActivity[]>([]);
-  const [filterType, setFilterType] = useState<ActivityType>('all');
+  const [filterType, setFilterType] = useState<ActivityFilter>("all");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    fetchActivity();
-  }, [filterType]);
-
-  const fetchActivity = () => {
+    // Ignore the response of a previous filter that arrives late
+    let cancelled = false;
     setLoading(true);
-    const typeParam = filterType === 'all' ? '' : `?type=${filterType}`;
-    
-    Axios.get<IResponse<IActivity[]>>(`/activity${typeParam}`)
+    setError("");
+
+    Axios.get<IResponse<IActivity[]>>("/activity", { params: { type: filterType } })
       .then((res) => {
-        setActivities(res.data.payload || []);
-        setLoading(false);
+        if (cancelled) return;
+        const payload = res.data.payload;
+        setActivities(Array.isArray(payload) ? payload : []);
       })
-      .catch((err) => {
-        console.error("Error fetching activity:", err);
-        setLoading(false);
+      .catch(() => {
+        if (cancelled) return;
+        setActivities([]);
+        setError("We couldn't load the activity.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filterType, reloadKey]);
+
+  const targetPath = (activity: IActivity) => {
+    if (activity.post?.id !== undefined && activity.post?.id !== null) return `/profile/comment/${activity.post.id}`;
+    if (activity.targetUser) return `/profile/${activity.targetUser.id}`;
+    if (activity.fromUser) return `/profile/${activity.fromUser.id}`;
+    return "/profile/activity";
   };
 
-  const handleActivityClick = (activity: IActivity) => {
-    if (activity.post) {
-      navigate(`/profile/comment/${activity.post.id}`);
-    } else if (activity.targetUser) {
-      navigate(`/profile/${activity.targetUser.id}`);
-    } else if (activity.fromUser) {
-      navigate(`/profile/${activity.fromUser.id}`);
-    }
-  };
-
-  const getActivityIcon = (type: string) => {
-    switch (type) {
-      case 'like':
-        return <Heart className="w-5 h-5 text-red-500 fill-red-500" />;
-      case 'comment':
-        return <MessageCircle className="w-5 h-5 text-blue-500" />;
-      case 'follow':
-        return <UserPlus className="w-5 h-5 text-purple-500" />;
-      case 'repost':
-        return <Repeat2 className="w-5 h-5 text-green-500" />;
-      default:
-        return null;
-    }
-  };
-
-  const getActivityText = (activity: IActivity) => {
-    const userName = activity.fromUser
-      ? `${activity.fromUser.name} ${activity.fromUser.surname}`
-      : "Someone";
-
+  const describe = (activity: IActivity) => {
     switch (activity.type) {
-      case 'like':
-        return `${userName} liked a post`;
-      case 'comment':
-        return `${userName} commented on a post`;
-      case 'follow':
-        return `${userName} started following ${activity.targetUser ? `${activity.targetUser.name} ${activity.targetUser.surname}` : 'someone'}`;
-      case 'repost':
-        return `${userName} reposted a post`;
+      case "like":
+        return <>liked a post</>;
+      case "comment":
+        return <>commented on a post</>;
+      case "repost":
+        return <>reposted a post</>;
+      case "follow":
+        return (
+          <>
+            started following{" "}
+            <span className="font-semibold text-ink">
+              {activity.targetUser ? fullName(activity.targetUser) : "someone"}
+            </span>
+          </>
+        );
       default:
-        return "New activity";
+        return <>did something new</>;
     }
   };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-16 h-16 border-4 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-gray-300 font-semibold">Loading activity...</p>
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="min-h-screen bg-gray-900 page-container relative overflow-hidden">
-      {/* Decorative Background */}
-      <div className="absolute -top-40 -left-40 w-80 h-80 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute -bottom-40 -right-40 w-80 h-80 bg-gradient-to-br from-pink-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
+    <div className="page">
+      <PageHeader title="Activity" subtitle="What the people you follow have been doing" />
 
-      {/* Header */}
-      <div className="content-container space-block z-10 relative">
-        <div className="flex items-center gap-4 mb-6">
-          <div className="p-4 bg-gradient-to-r from-blue-500/20 to-purple-500/20 rounded-2xl">
-            <Activity className="w-10 h-10 text-purple-400" />
-          </div>
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-              Activity Feed
-            </h1>
-            <p className="text-gray-400 mt-1">See what people you follow are doing</p>
-          </div>
-        </div>
-
-        {/* Filter Tabs */}
-        <div className="flex flex-wrap gap-3">
-          {(['all', 'likes', 'comments', 'follows', 'reposts'] as ActivityType[]).map((type) => (
-            <button
-              key={type}
-              onClick={() => setFilterType(type)}
-              className={`px-4 py-2 rounded-xl font-semibold transition-all duration-300 flex items-center gap-2 capitalize ${
-                filterType === type
-                  ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg shadow-purple-500/50'
-                  : 'bg-gray-800/80 text-gray-300 hover:bg-gray-700/80'
-              }`}
-            >
-              {getActivityIcon(type === 'all' ? 'like' : type)}
-              {type}
-            </button>
-          ))}
-        </div>
+      <div className="tabs mb-4" role="tablist" aria-label="Activity type">
+        {FILTERS.map((filter) => (
+          <button
+            key={filter.type}
+            type="button"
+            role="tab"
+            aria-selected={filterType === filter.type}
+            onClick={() => setFilterType(filter.type)}
+            className={`tab ${filterType === filter.type ? "tab-active" : ""}`}
+          >
+            {filter.label}
+          </button>
+        ))}
       </div>
 
-      {/* Activities List */}
-      <div className="content-container space-y-6 z-10 relative">
-        {activities.length === 0 ? (
-          <div className="bg-gray-800/90 backdrop-blur-xl rounded-3xl p-12 text-center border border-gray-700/50 shadow-xl">
-            <Activity className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <h2 className="text-2xl font-bold text-gray-300 mb-2">No activity yet</h2>
-            <p className="text-gray-400">Start following people to see their activity here!</p>
-          </div>
-        ) : (
-          activities.map((activity) => (
-            <div
-              key={activity.id}
-              onClick={() => handleActivityClick(activity)}
-              className="bg-gray-800/90 backdrop-blur-xl rounded-2xl p-6 shadow-xl border border-gray-700/50 transition-all duration-300 cursor-pointer hover:shadow-purple-500/30 hover:border-purple-500/50"
-            >
-              <div className="flex items-start gap-4">
-                {/* Icon */}
-                <div className="flex-shrink-0 p-3 bg-gray-700/50 rounded-xl">
-                  {getActivityIcon(activity.type)}
-                </div>
+      {loading ? (
+        <Loader label="Loading activity" />
+      ) : error ? (
+        <div className="alert alert-error items-center justify-between" role="alert">
+          <span>{error}</span>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => setReloadKey((key) => key + 1)}>
+            Try again
+          </button>
+        </div>
+      ) : activities.length === 0 ? (
+        <EmptyState
+          icon={Activity}
+          title={filterType === "all" ? "No activity yet" : `No ${filterType} yet`}
+          description="Follow more people to see their likes, comments and new connections here."
+          action={
+            filterType === "all" ? (
+              <Link to="/profile/search" className="btn btn-primary">
+                Find people
+              </Link>
+            ) : (
+              <button type="button" className="btn btn-secondary" onClick={() => setFilterType("all")}>
+                Show all activity
+              </button>
+            )
+          }
+        />
+      ) : (
+        <ul className="card divide-y divide-line overflow-hidden">
+          {activities.map((activity) => {
+            const kind = KIND[activity.type];
+            const actor = fullName(activity.fromUser);
+            return (
+              <li key={`${activity.type}-${activity.id}`}>
+                <Link to={targetPath(activity)} className="list-row items-start">
+                  <span className="relative shrink-0">
+                    <Avatar src={activity.fromUser?.picture} name={actor} />
+                    {kind && (
+                      <span
+                        className={`absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full ring-2 ring-surface ${kind.className}`}
+                      >
+                        <kind.icon className="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    )}
+                  </span>
 
-                {/* User Avatar */}
-                <div className="flex-shrink-0">
-                  <Image
-                    src={activity.fromUser?.picture}
-                    className="w-12 h-12 rounded-full object-cover border-2 border-purple-500/50"
-                    alt={activity.fromUser?.name || "User"}
-                  />
-                </div>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] break-words text-body">
+                      <span className="font-semibold text-ink">{actor}</span> {describe(activity)}
+                    </span>
+                    {activity.comment?.content && (
+                      <span className="mt-0.5 line-clamp-2 block text-sm break-words text-muted">
+                        “{activity.comment.content}”
+                      </span>
+                    )}
+                    {!activity.comment?.content && activity.post?.title && (
+                      <span className="mt-0.5 line-clamp-1 block text-sm break-words text-muted">
+                        {activity.post.title}
+                      </span>
+                    )}
+                    <span className="mt-0.5 block text-[13px] text-faint">{timeAgo(activity.createdAt)}</span>
+                  </span>
 
-                {/* Content */}
-                <div className="flex-1 min-w-0">
-                  <p className="text-white font-semibold mb-1">
-                    {getActivityText(activity)}
-                  </p>
-                  
-                  {activity.comment && (
-                    <p className="text-gray-400 text-sm mb-2 line-clamp-2">
-                      "{activity.comment.content}"
-                    </p>
-                  )}
-                  
-                  {activity.post?.title && (
-                    <p className="text-gray-400 text-sm mb-2 line-clamp-2">
-                      Post: {activity.post.title}
-                    </p>
-                  )}
-
-                  <p className="text-gray-500 text-xs">
-                    {new Date(activity.createdAt * 1000).toLocaleString()}
-                  </p>
-                </div>
-
-                {/* Post Preview */}
-                {activity.post?.picture && (
-                  <div className="flex-shrink-0">
+                  {activity.post?.picture && (
                     <img
-                      src={import.meta.env.VITE_BASE + activity.post.picture}
-                      alt="Post"
-                      className="w-20 h-20 rounded-lg object-cover border border-gray-700/50"
+                      src={mediaUrl(activity.post.picture)}
+                      alt={activity.post.title || "Post picture"}
+                      loading="lazy"
+                      className="h-12 w-12 shrink-0 rounded-lg border border-line bg-subtle object-cover"
                     />
-                  </div>
-                )}
-
-                {/* Target User Avatar (for follows) */}
-                {activity.targetUser && (
-                  <div className="flex-shrink-0">
-                    <Image
-                      src={activity.targetUser.picture}
-                      className="w-12 h-12 rounded-full object-cover border-2 border-blue-500/50"
-                      alt={activity.targetUser.name || "User"}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 };
-
