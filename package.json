@@ -6,6 +6,10 @@
     "dev": "pnpm -r --parallel run dev",
     "dev:back": "pnpm --filter social run dev",
     "dev:front": "pnpm --filter front run dev",
+    "db:generate": "pnpm --filter social run db:generate",
+    "db:migrate": "pnpm --filter social run db:migrate",
+    "db:deploy": "pnpm --filter social run db:deploy",
+    "db:studio": "pnpm --filter social run db:studio",
     "build": "pnpm --filter front run build"
   },
   "packageManager": "pnpm@11.13.0"

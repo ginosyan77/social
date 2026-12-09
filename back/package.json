@@ -6,6 +6,12 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "nodemon index.js",
     "start": "nodemon index.js",
+    "prisma": "dotenv -e ../.env -- prisma",
+    "db:generate": "dotenv -e ../.env -- prisma generate",
+    "db:migrate": "dotenv -e ../.env -- prisma migrate dev",
+    "db:deploy": "dotenv -e ../.env -- prisma migrate deploy",
+    "db:studio": "dotenv -e ../.env -- prisma studio",
+    "db:import-sqlite": "node --env-file=../.env scripts/import-sqlite-to-postgres.js",
     "demo": "node scripts/create-demo-account.js",
     "populate": "node scripts/populate-test-data.js",
     "add-posts": "node scripts/add-user-posts.js",
@@ -21,6 +27,7 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@prisma/client": "^6.19.3",
     "bcrypt": "^6.0.0",
     "better-sqlite3": "^12.5.0",
     "body-parser": "^1.20.2",
@@ -38,6 +45,8 @@
     "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.4"
+    "dotenv-cli": "^8.0.0",
+    "nodemon": "^3.1.4",
+    "prisma": "^6.19.3"
   }
 }

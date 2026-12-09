@@ -1,0 +1,216 @@
+// Prisma schema for the Social Network database (Neon PostgreSQL).
+// Mirrors the original SQLite schema from models/init.js: same table and
+// column names, same integer flags (0/1) and unix-second timestamps.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id        Int     @id @default(autoincrement())
+  name      String?
+  surname   String?
+  login     String?
+  password  String?
+  isPrivate Int?    @default(0)
+  cover     String?
+  picture   String?
+
+  sessions              Session[]
+  posts                 Post[]
+  comments              Comment[]
+  likes                 Like[]
+  following             Follow[]       @relation("FollowUser")
+  followers             Follow[]       @relation("FollowTarget")
+  sentRequests          Request[]      @relation("RequestUser")
+  receivedRequests      Request[]      @relation("RequestTarget")
+  blocking              Block[]        @relation("BlockUser")
+  blockedBy             Block[]        @relation("BlockTarget")
+  notifications         Notification[] @relation("NotificationUser")
+  triggeredNotifications Notification[] @relation("NotificationFromUser")
+  reposts               Repost[]
+  reportsMade           Report[]       @relation("ReportReporter")
+  reportsReceived       Report[]       @relation("ReportReported")
+  stories               Story[]
+  sentMessages          Message[]      @relation("MessageSender")
+  receivedMessages      Message[]      @relation("MessageReceiver")
+
+  @@map("users")
+}
+
+model Session {
+  id      String @id
+  userId  Int?
+  expires Int?
+
+  owner User? @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Post {
+  id      Int     @id @default(autoincrement())
+  title   String?
+  picture String?
+  userId  Int?
+
+  author        User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comments      Comment[]
+  likes         Like[]
+  notifications Notification[]
+  reposts       Repost[]
+
+  @@index([userId])
+  @@map("posts")
+}
+
+model Comment {
+  id      Int     @id @default(autoincrement())
+  content String?
+  postId  Int?
+  userId  Int?
+
+  post   Post? @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@index([userId])
+  @@map("comments")
+}
+
+model Like {
+  id     Int  @id @default(autoincrement())
+  postId Int?
+  userId Int?
+
+  post  Post? @relation(fields: [postId], references: [id], onDelete: Cascade)
+  liker User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@index([userId])
+  @@map("likes")
+}
+
+model Follow {
+  id      Int  @id @default(autoincrement())
+  userId  Int?
+  follows Int?
+
+  follower User? @relation("FollowUser", fields: [userId], references: [id], onDelete: Cascade)
+  target   User? @relation("FollowTarget", fields: [follows], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([follows])
+  @@map("follows")
+}
+
+model Request {
+  id       Int  @id @default(autoincrement())
+  userId   Int?
+  requests Int?
+  accepted Int? @default(0)
+
+  requester User? @relation("RequestUser", fields: [userId], references: [id], onDelete: Cascade)
+  target    User? @relation("RequestTarget", fields: [requests], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([requests])
+  @@map("requests")
+}
+
+model Block {
+  id      Int  @id @default(autoincrement())
+  user    Int?
+  blocked Int?
+
+  blocker User? @relation("BlockUser", fields: [user], references: [id], onDelete: Cascade)
+  target  User? @relation("BlockTarget", fields: [blocked], references: [id], onDelete: Cascade)
+
+  @@index([user])
+  @@index([blocked])
+  @@map("blocks")
+}
+
+model Notification {
+  id         Int     @id @default(autoincrement())
+  userId     Int?
+  fromUserId Int?
+  type       String?
+  postId     Int?
+  read       Int?    @default(0)
+  createdAt  Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+
+  recipient User? @relation("NotificationUser", fields: [userId], references: [id], onDelete: Cascade)
+  fromUser  User? @relation("NotificationFromUser", fields: [fromUserId], references: [id], onDelete: Cascade)
+  post      Post? @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([fromUserId])
+  @@index([postId])
+  @@map("notifications")
+}
+
+model Repost {
+  id        Int  @id @default(autoincrement())
+  userId    Int?
+  postId    Int?
+  createdAt Int? @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+
+  reposter User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post     Post? @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([postId])
+  @@map("reposts")
+}
+
+model Report {
+  id             Int     @id @default(autoincrement())
+  reporterId     Int?
+  reportedUserId Int?
+  reason         String?
+  createdAt      Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+
+  reporter     User? @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUser User? @relation("ReportReported", fields: [reportedUserId], references: [id], onDelete: Cascade)
+
+  @@index([reporterId])
+  @@index([reportedUserId])
+  @@map("reports")
+}
+
+model Story {
+  id        Int     @id @default(autoincrement())
+  userId    Int?
+  picture   String?
+  createdAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+  expiresAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM (now() + '1 day'::interval)))::integer"))
+
+  author User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("stories")
+}
+
+model Message {
+  id         Int     @id @default(autoincrement())
+  senderId   Int?
+  receiverId Int?
+  content    String?
+  read       Int?    @default(0)
+  createdAt  Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+
+  sender   User? @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User? @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@map("messages")
+}

@@ -4,5 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 
 export default defineConfig({
-  plugins: [react(),tailwindcss()], 
+  plugins: [react(),tailwindcss()],
+  // Single .env for the whole project lives in the repo root
+  envDir: '..',
 })
