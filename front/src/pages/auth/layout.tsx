@@ -195,12 +195,12 @@ export const Layout = () => {
     <div className="space-y-2 px-4 pb-4">
       <ThemeToggle />
       <div className="flex items-center gap-3 rounded-2xl border border-line bg-raised p-2.5">
-        <Link to="/profile" className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <Avatar src={user.picture} name={`${user.name} ${user.surname}`} size="md" />
           <span className="min-w-0 truncate text-sm font-semibold text-ink">
             {user.name} {user.surname}
           </span>
-        </Link>
+        </div>
         <button type="button" onClick={handleLogout} className="icon-btn" aria-label="Log out" title="Log out">
           <LogOut className="h-[18px] w-[18px]" aria-hidden="true" />
         </button>

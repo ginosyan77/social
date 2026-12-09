@@ -77,7 +77,7 @@ const api = (method, url) =>
 const friendCard = `article:has(a[href="/profile/${'FRIEND'}"])`
 const card = () => friendCard.replace('FRIEND', friendUser.id)
 const cardNumber = label =>
-    page.$eval(`${card()} button[aria-label="${label}"]`, button => Number(button.innerText.trim())).catch(() => null)
+    page.$eval(`${card()} button[aria-label="${label}"]`, button => Number(button.innerText.trim()))
 
 const suite = CHROME ? describe : describe.skip
 
@@ -248,8 +248,8 @@ suite('The site in a browser', () => {
 
     test('a new story can be shared with a chosen duration', async () => {
         await open('/profile/stories')
-        await page.waitForSelector('input[type="file"]', { hidden: true })
-        const input = await page.$('input[type="file"]')
+        // The file input is hidden; the "Add story" buttons open it
+        const input = await page.waitForSelector('input[type="file"]')
         await input.uploadFile(photoFile)
         await untilText('New story')
         await clickByText('5s')

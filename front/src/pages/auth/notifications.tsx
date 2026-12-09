@@ -4,6 +4,7 @@ import { Bell, CheckCheck, Heart, MessageCircle, Repeat2, UserPlus, type LucideI
 import { Axios } from "../../lib/api";
 import { IResponse } from "../../types";
 import { mediaUrl } from "../../lib/helpers/image";
+import { refreshCounters } from "./layout";
 import { Avatar, EmptyState, Loader, PageHeader, timeAgo } from "../../components/ui";
 
 type NotificationKind = "like" | "comment" | "follow" | "repost";
@@ -55,9 +56,11 @@ export const Notifications = () => {
   const handleMarkAsRead = (id: number) => {
     // Optimistic: the user is usually navigating away at the same moment
     setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, read: 1 } : item)));
-    Axios.patch(`/notifications/read/${id}`).catch(() => {
-      setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, read: 0 } : item)));
-    });
+    Axios.patch(`/notifications/read/${id}`)
+      .then(refreshCounters)
+      .catch(() => {
+        setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, read: 0 } : item)));
+      });
   };
 
   const handleMarkAllAsRead = async () => {
@@ -71,6 +74,8 @@ export const Notifications = () => {
         return;
       }
       setNotifications((prev) => prev.map((item) => ({ ...item, read: 1 })));
+      // The sidebar badge follows straight away
+      refreshCounters();
     } catch {
       setActionError("We couldn't mark your notifications as read. Please try again.");
     } finally {
