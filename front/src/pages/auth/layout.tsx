@@ -30,6 +30,8 @@ interface NavItem {
   label: string;
   end?: boolean;
   badge?: number;
+  /** Other paths that keep this item highlighted */
+  alsoActiveOn?: string[];
 }
 
 const Brand = () => (
@@ -141,14 +143,20 @@ export const Layout = () => {
     {
       title: "You",
       items: [
-        { to: "/profile", icon: CircleUserRound, label: "Profile", end: true },
+        {
+          to: "/profile",
+          icon: CircleUserRound,
+          label: "Profile",
+          end: true,
+          alsoActiveOn: ["/profile/followers", "/profile/followings"],
+        },
         { to: "/profile/posts", icon: GalleryVerticalEnd, label: "Posts" },
         { to: "/profile/settings", icon: Settings, label: "Settings" },
       ],
     },
   ];
 
-  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  const navLinkClass = (isActive: boolean) =>
     `group relative flex h-10 items-center gap-3.5 rounded-xl px-3.5 text-sm font-medium transition-colors duration-200 ${
       isActive
         ? "bg-brand-100 text-brand-700 ring-1 ring-brand-200 before:absolute before:top-2.5 before:bottom-2.5 before:-left-3 before:w-0.5 before:rounded-full before:bg-brand-600"
@@ -162,7 +170,14 @@ export const Layout = () => {
           <p className="eyebrow mb-2.5 px-3.5 text-[10px] text-brand-400">{group.title}</p>
           <div className="space-y-0.5">
             {group.items.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className={navLinkClass}>
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  navLinkClass(isActive || !!item.alsoActiveOn?.includes(location.pathname.replace(/\/+$/, "")))
+                }
+              >
                 <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
                 <span className="truncate">{item.label}</span>
                 {!!item.badge && item.badge > 0 && (

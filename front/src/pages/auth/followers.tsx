@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
-import { Check, Clock, UserPlus, Users } from "lucide-react";
+import { Link, useNavigate, useOutletContext } from "react-router-dom";
+import { ArrowLeft, Check, Clock, UserPlus, Users } from "lucide-react";
 import { Axios } from "../../lib/api";
 import { IContext, IResponse, IUser } from "../../types";
 import { Avatar, EmptyState, Loader, PageHeader } from "../../components/ui";
 
 export const Followers = () => {
   const { user, setUser } = useOutletContext<IContext>();
+  const navigate = useNavigate();
   const [followers, setFollowers] = useState<IUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -59,8 +60,17 @@ export const Followers = () => {
     }
   };
 
+  const goBack = () => {
+    if (window.history.state?.idx > 0) navigate(-1);
+    else navigate("/profile");
+  };
+
   return (
     <div className="page">
+      <button type="button" onClick={goBack} className="btn btn-ghost btn-sm mb-3 -ml-2">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        Back
+      </button>
       <PageHeader
         title="Followers"
         subtitle={
