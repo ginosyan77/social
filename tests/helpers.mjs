@@ -31,9 +31,12 @@ export const client = () => {
             body = JSON.stringify(json)
         } else if (form) {
             body = new FormData()
-            for (const [key, value] of Object.entries(form)) {
-                if (value && value.buffer) body.append(key, new Blob([value.buffer], { type: value.type }), value.name)
-                else body.append(key, value)
+            for (const [key, entry] of Object.entries(form)) {
+                // An array sends the same field several times (several files)
+                for (const value of Array.isArray(entry) ? entry : [entry]) {
+                    if (value && value.buffer) body.append(key, new Blob([value.buffer], { type: value.type }), value.name)
+                    else body.append(key, value)
+                }
             }
         }
         const res = await fetch(API + url, { method, headers, body })

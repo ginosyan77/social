@@ -22,6 +22,8 @@ model User {
   isPrivate Int?    @default(0)
   cover     String?
   picture   String?
+  /// 1: people you chat with see when you have read their messages (and you see theirs)
+  readReceipts Int    @default(1)
 
   sessions              Session[]
   posts                 Post[]
@@ -42,6 +44,8 @@ model User {
   storyViews            StoryView[]
   sentMessages          Message[]      @relation("MessageSender")
   receivedMessages      Message[]      @relation("MessageReceiver")
+  messageReactions      MessageReaction[]
+  bookmarks             Bookmark[]
 
   @@map("users")
 }
@@ -69,6 +73,9 @@ model Post {
   likes         Like[]
   notifications Notification[]
   reposts       Repost[]
+  /// All photos of the post in order; `picture` keeps the first one (cover) for older clients
+  images        PostImage[]
+  bookmarks     Bookmark[]
 
   @@index([userId])
   @@map("posts")
@@ -201,8 +208,9 @@ model Story {
   /// Seconds the story stays on screen in the viewer before the next one opens
   duration  Int     @default(6)
 
-  author User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  views  StoryView[]
+  author   User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views    StoryView[]
+  replies  Message[]
 
   @@index([userId])
   @@map("stories")
@@ -228,13 +236,72 @@ model Message {
   senderId   Int?
   receiverId Int?
   content    String?
+  /// Optional photo sent with (or instead of) the text
+  picture    String?
   read       Int?    @default(0)
   createdAt  Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+  /// The message this one answers
+  replyToId  Int?
+  /// The story this message answers
+  storyId    Int?
+  /// "Delete for me": hidden for the sender / the receiver only. The row goes once both have deleted it.
+  deletedBySender   Int @default(0)
+  deletedByReceiver Int @default(0)
 
-  sender   User? @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
-  receiver User? @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  sender    User?             @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver  User?             @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  replyTo   Message?          @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   Message[]         @relation("MessageReply")
+  story     Story?            @relation(fields: [storyId], references: [id], onDelete: SetNull)
+  reactions MessageReaction[]
 
   @@index([senderId])
   @@index([receiverId])
+  @@index([replyToId])
+  @@index([storyId])
   @@map("messages")
+}
+
+/// One emoji per (message, person).
+model MessageReaction {
+  id        Int    @id @default(autoincrement())
+  messageId Int
+  userId    Int
+  emoji     String
+  createdAt Int?   @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@map("message_reactions")
+}
+
+/// A post someone saved to look at later.
+model Bookmark {
+  id        Int  @id @default(autoincrement())
+  userId    Int
+  postId    Int
+  createdAt Int? @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([postId])
+  @@map("bookmarks")
+}
+
+/// One photo of a post (a post can have several, shown as a carousel).
+model PostImage {
+  id       Int    @id @default(autoincrement())
+  postId   Int
+  picture  String
+  position Int    @default(0)
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@map("post_images")
 }

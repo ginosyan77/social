@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import userController from '../controllers/user.js'
-import postController from '../controllers/post.js'
+import postController, { MAX_POST_IMAGES } from '../controllers/post.js'
 import notificationController from '../controllers/notification.js'
 import activityController from '../controllers/activity.js'
 import messageController from '../controllers/message.js'
@@ -295,6 +295,9 @@ router.patch('/cover/upload', authMiddleware, upload.single('cover'),  h(userCon
  *             properties:
  *               photo:
  *                 type: File
+ *               photos:
+ *                 type: array
+ *                 description: Up to 10 photos, shown as a carousel (the first one is the cover)
  *               content:
  *                 type: string
  * 
@@ -303,7 +306,38 @@ router.patch('/cover/upload', authMiddleware, upload.single('cover'),  h(userCon
  *         description: <code>{status:string,message?:string, payload:IPost}</code>
  *       
  */
-router.post('/posts', authMiddleware, upload.single('photo'),  h(postController.addHandler))
+router.post(
+  '/posts',
+  authMiddleware,
+  upload.fields([{ name: 'photo', maxCount: 1 }, { name: 'photos', maxCount: MAX_POST_IMAGES }]),
+  h(postController.addHandler),
+)
+
+/**
+ * @swagger
+ * /posts/bookmark/:id:
+ *   post:
+ *     summary: Saves a post for later, or removes it from the saved posts (toggle)
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:"saved"|"unsaved"}</code>
+ */
+router.post('/posts/bookmark/:id', authMiddleware, privateProfile, h(postController.toggleBookmark))
+
+/**
+ * @swagger
+ * /bookmarks:
+ *   get:
+ *     summary: Posts the user saved, most recently saved first
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:IPost[]}</code>
+ */
+router.get('/bookmarks', authMiddleware, h(postController.getBookmarks))
 
 /**
  * @swagger
@@ -378,12 +412,12 @@ router.get('/posts',authMiddleware, h(postController.getAll))
  * /feed:
  *   get:
  *     summary: Retrieves news feed with posts from followed users
- *     description: Returns all posts from users that the authenticated user follows, sorted by date
+ *     description: Newest posts of the user and the people they follow, one page at a time. Pass <code>?cursor=</code> the <code>nextCursor</code> of the previous page (and optionally <code>limit</code>, 1-50, default 10) for the next one.
  *     tags:
  *       - Resource
  *     responses:
  *       200:
- *         description: <code>{status:string, payload:IPost[]}</code>
+ *         description: <code>{status:string, payload:IPost[], nextCursor:number|null}</code>
  */
 router.get('/feed', authMiddleware, h(postController.getFeed))
 
@@ -540,11 +574,20 @@ router.get('/stories/:id/viewers', authMiddleware, h(postController.getStoryView
  *                 type: number
  *               content:
  *                 type: string
+ *               photo:
+ *                 type: File
+ *                 description: Optional; send multipart/form-data to attach it
+ *               replyToId:
+ *                 type: number
+ *                 description: The message this one answers
+ *               storyId:
+ *                 type: number
+ *                 description: The story this message answers
  *     responses:
  *       200:
  *         description: <code>{status:string, payload:IMessage}</code>
  */
-router.post('/messages', authMiddleware, h(messageController.sendMessage))
+router.post('/messages', authMiddleware, upload.single('photo'), h(messageController.sendMessage))
 
 /**
  * @swagger
@@ -605,7 +648,8 @@ router.get('/messages/unread-count', authMiddleware, h(messageController.getUnre
  * @swagger
  * /messages/conversation/:otherUserId:
  *   delete:
- *     summary: Deletes the whole conversation with a user, for both people
+ *     summary: Deletes the conversation with a user and all its messages
+ *     description: <code>?scope=me</code> (default) only for you, <code>?scope=everyone</code> for both people
  *     tags:
  *       - Resource
  *     responses:
@@ -618,7 +662,8 @@ router.delete('/messages/conversation/:otherUserId', authMiddleware, h(messageCo
  * @swagger
  * /messages/:id:
  *   delete:
- *     summary: Deletes one of your own messages, for both people
+ *     summary: Deletes a message
+ *     description: <code>?scope=me</code> (default) hides it only for you; <code>?scope=everyone</code> removes it for both people (own messages only)
  *     tags:
  *       - Resource
  *     responses:
@@ -630,6 +675,28 @@ router.delete('/messages/conversation/:otherUserId', authMiddleware, h(messageCo
  *         description: No such message
  */
 router.delete('/messages/:id', authMiddleware, h(messageController.deleteMessage))
+
+/**
+ * @swagger
+ * /messages/:id/react:
+ *   post:
+ *     summary: Reacts to a message with an emoji (same emoji again removes it)
+ *     tags:
+ *       - Resource
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               emoji:
+ *                 type: string
+ *                 description: One of ❤️ 😂 😮 😢 👍 🔥
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:{emoji:string, userId:number}[]}</code>
+ */
+router.post('/messages/:id/react', authMiddleware, h(messageController.reactToMessage))
 
 /**
  * @swagger
@@ -764,6 +831,19 @@ router.get('/blocked', authMiddleware, h(userController.getBlocked))
  *       
  */
 router.patch('/account/set', authMiddleware,  h(userController.changeStatus))
+
+/**
+ * @swagger
+ * /account/read-receipts:
+ *   patch:
+ *     summary: Turns read receipts in messages on or off (toggle)
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:1|0}</code>
+ */
+router.patch('/account/read-receipts', authMiddleware, h(userController.toggleReadReceipts))
 /**
  * @swagger
  * /account/:id:

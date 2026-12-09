@@ -362,6 +362,13 @@ class UserController {
         return res.send({ status: 'ok', payload: next })
     }
 
+    /** Turns read receipts on or off and answers with the new value (1 or 0). */
+    async toggleReadReceipts(req, res) {
+        const next = req.user.readReceipts ? 0 : 1
+        await prisma.user.update({ where: { id: req.user.id }, data: { readReceipts: next } })
+        return res.send({ status: 'ok', payload: next })
+    }
+
     async follow(req, res) {
         const id = toId(req.params.id)
         const me = req.user.id

@@ -36,6 +36,7 @@ export async function authMiddleware(req, res, next) {
             select: {
                 ...publicUser,
                 login: true, // own login only; never included for other users
+                readReceipts: true, // own setting only
                 followers: { select: { follower: { select: publicUser } }, orderBy: { id: 'desc' } },
                 following: { select: { target: { select: publicUser } }, orderBy: { id: 'desc' } },
             },

@@ -268,9 +268,12 @@ suite('The site in a browser', () => {
         await page.waitForSelector('#post-text')
         await page.type('#post-text', text)
         await (await page.$('input[type="file"]')).uploadFile(photoFile)
+        // The preview shows once the photo is attached
+        await page.waitForSelector('button[aria-label="Remove photo"]')
         await clickByText('Post')
         await until(t => [...document.querySelectorAll('article')].some(a => a.innerText.includes(t)), text)
-        expect(await page.$('article img[alt^="Photo"]')).not.toBeNull()
+        await page.waitForSelector('article img[alt^="Photo"]')
+        expect((await api('GET', '/posts'))[0].picture).toMatch(/^\/images\//)
 
         await page.click('article button[aria-label="Edit post"]')
         await page.waitForSelector('#edit-post-text')

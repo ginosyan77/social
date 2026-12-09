@@ -245,17 +245,24 @@ describe('API', () => {
         r = await a.patch(`/messages/read/${userB.id}`)
         check('unread count is 0 after reading', (await a.get('/messages/unread-count')).payload === 0)
         check('mark conversation read', r.data?.status === 'ok' && (await a.get('/messages/conversations')).payload.find(c => c.user.id === userB.id).unreadCount === 0)
-        const thread = (await a.get(`/messages/conversation/${userB.id}`)).payload
-        const mine = thread.find(m => m.senderId === userA.id)
-        const theirs = thread.find(m => m.senderId === userB.id)
-        check('cannot delete a message someone else sent', (await a.del(`/messages/${theirs.id}`)).status === 403)
-        check('deleting a missing message is a 404', (await a.del('/messages/999999999')).status === 404)
-        r = await a.del(`/messages/${mine.id}`)
-        check('delete own message', r.data?.status === 'ok' && (await b.get(`/messages/conversation/${userA.id}`)).payload.every(m => m.id !== mine.id))
+
+        // Deleting messages
+        const messages = (await a.get(`/messages/conversation/${userB.id}`)).payload
+        const mine = messages.find(m => m.senderId === userA.id || m.sender?.id === userA.id)
+        const theirs = messages.find(m => m.senderId === userB.id || m.sender?.id === userB.id)
+        r = await a.del(`/messages/${theirs?.id}`)
+        check("cannot delete someone else's message", r.status === 403)
+        r = await a.del('/messages/99999999')
+        check('deleting a missing message is a 404', r.status === 404)
+        r = await a.del(`/messages/${mine?.id}`)
+        check('delete own message', r.data?.status === 'ok')
+        r = await b.get(`/messages/conversation/${userA.id}`)
+        check('a deleted message is gone for both people', r.payload?.length === 2 && r.payload.every(m => m.id !== mine?.id))
         r = await b.del(`/messages/conversation/${userA.id}`)
-        check('delete conversation for both people', r.payload === 2
-            && (await a.get(`/messages/conversation/${userB.id}`)).payload.length === 0
-            && !(await a.get('/messages/conversations')).payload.some(c => c.user.id === userB.id), JSON.stringify(r.data))
+        check('delete a whole conversation', r.data?.status === 'ok' && r.payload === 2, JSON.stringify(r.data))
+        check('the conversation is gone for both people', (await a.get('/messages/conversations')).payload.every(c => c.user.id !== userB.id))
+        r = await a.del('/messages/conversation/abc')
+        check('delete conversation validates the user id', r.status === 400)
         done()
     })
 

@@ -1,10 +1,14 @@
 import prisma from '../lib/prisma.js'
-import { publicUser, toId, nowSeconds, extractHashtags, postInclude, shapePost, shapeComment, visiblePostsWhere, getBlockedIds } from '../lib/helpers.js'
+import { publicUser, toId, nowSeconds, extractHashtags, postInclude, shapePost, shapeComment, visiblePostsWhere, getBlockedIds, notifyMentions } from '../lib/helpers.js'
 
 const STORY_LIFETIME_SECONDS = 24 * 60 * 60
 // How long one story stays on screen in the viewer (seconds)
 const STORY_DURATION = { min: 3, max: 30, fallback: 6 }
 const newestFirst = [{ createdAt: 'desc' }, { id: 'desc' }]
+/** Photos one post may have (shown as a carousel) */
+export const MAX_POST_IMAGES = 10
+// Feed page size: the client asks for the next page with the last post id it has
+const FEED_PAGE = { fallback: 10, max: 50 }
 
 const loadPost = async (id, viewerId) => {
     const post = await prisma.post.findUnique({ where: { id }, include: postInclude })
@@ -14,13 +18,23 @@ const loadPost = async (id, viewerId) => {
 class PostController {
     async addHandler(req, res) {
         const title = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
-        const picture = req.file ? '/images/' + req.file.filename : null
+        // `photo` (one file, older clients) and `photos` (several) are both accepted
+        const files = [...(req.files?.photo || []), ...(req.files?.photos || [])].slice(0, MAX_POST_IMAGES)
+        const pictures = files.map(file => '/images/' + file.filename)
 
-        if (!title && !picture) {
+        if (!title && !pictures.length) {
             return res.status(400).send({ status: 'error', message: 'Write something or add a photo.' })
         }
 
-        const created = await prisma.post.create({ data: { title, picture, userId: req.user.id } })
+        const created = await prisma.post.create({
+            data: {
+                title,
+                picture: pictures[0] ?? null,
+                userId: req.user.id,
+                images: { create: pictures.map((picture, position) => ({ picture, position })) },
+            },
+        })
+        await notifyMentions({ text: title, fromUserId: req.user.id, postId: created.id })
         res.send({ status: 'ok', message: 'post created successfully', payload: await loadPost(created.id, req.user.id) })
     }
 
@@ -63,6 +77,7 @@ class PostController {
         }
 
         await prisma.post.update({ where: { id }, data: { title } })
+        await notifyMentions({ text: title, previousText: post.title, fromUserId: req.user.id, postId: id })
         return res.send({ status: 'ok', payload: await loadPost(id, req.user.id) })
     }
 
@@ -100,6 +115,7 @@ class PostController {
         if (post.userId !== me) {
             await prisma.notification.create({ data: { userId: post.userId, fromUserId: me, type: 'comment', postId: post.id } })
         }
+        await notifyMentions({ text: content, fromUserId: me, postId: post.id })
 
         return res.send({ status: 'ok', payload: { ...shapeComment(comment), userId: me } })
     }
@@ -142,18 +158,55 @@ class PostController {
         return res.send({ status: 'ok', payload })
     }
 
+    /**
+     * Newest posts of the user and the people they follow, one page at a time.
+     * `?cursor=<id of the last post you have>` gives the next page; `nextCursor` is null on the last one.
+     */
     async getFeed(req, res) {
         const me = req.user.id
         const blockedIds = await getBlockedIds(me)
         const authorIds = [me, ...req.user.following.map(user => user.id)].filter(id => !blockedIds.includes(id))
 
+        const requested = Math.round(Number(req.query.limit))
+        const limit = Number.isFinite(requested) && requested > 0 ? Math.min(FEED_PAGE.max, requested) : FEED_PAGE.fallback
+        const cursor = toId(req.query.cursor)
+        const where = { userId: { in: authorIds } }
+
+        // A cursor that is not in this feed (deleted post, unfollowed author) restarts from the top
+        const usable = cursor && (await prisma.post.count({ where: { ...where, id: cursor } }))
         const posts = await prisma.post.findMany({
-            where: { userId: { in: authorIds } },
+            where,
             include: postInclude,
             orderBy: newestFirst,
-            take: 100,
+            take: limit + 1,
+            ...(usable ? { cursor: { id: cursor }, skip: 1 } : {}),
         })
-        return res.send({ status: 'ok', payload: posts.map(post => shapePost(post, me)) })
+        const page = posts.slice(0, limit)
+        const nextCursor = posts.length > limit ? page[page.length - 1].id : null
+        return res.send({ status: 'ok', payload: page.map(post => shapePost(post, me)), nextCursor })
+    }
+
+    /** Saves a post for later, or removes it from the saved ones (toggle). */
+    async toggleBookmark(req, res) {
+        const where = { userId: req.user.id, postId: req.post.id }
+        const existing = await prisma.bookmark.findUnique({ where: { userId_postId: where } })
+        if (existing) {
+            await prisma.bookmark.delete({ where: { id: existing.id } })
+            return res.send({ status: 'ok', payload: 'unsaved' })
+        }
+        await prisma.bookmark.create({ data: where })
+        return res.send({ status: 'ok', payload: 'saved' })
+    }
+
+    /** Posts the user saved, most recently saved first (ones they can no longer see are left out). */
+    async getBookmarks(req, res) {
+        const visible = await visiblePostsWhere(req.user)
+        const bookmarks = await prisma.bookmark.findMany({
+            where: { userId: req.user.id, post: visible },
+            include: { post: { include: postInclude } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        })
+        return res.send({ status: 'ok', payload: bookmarks.map(bookmark => shapePost(bookmark.post, req.user.id)) })
     }
 
     async repost(req, res) {
