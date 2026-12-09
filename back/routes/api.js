@@ -603,6 +603,36 @@ router.get('/messages/unread-count', authMiddleware, h(messageController.getUnre
 
 /**
  * @swagger
+ * /messages/conversation/:otherUserId:
+ *   delete:
+ *     summary: Deletes the whole conversation with a user, for both people
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string, payload:number}</code> (number of deleted messages)
+ */
+router.delete('/messages/conversation/:otherUserId', authMiddleware, h(messageController.deleteConversation))
+
+/**
+ * @swagger
+ * /messages/:id:
+ *   delete:
+ *     summary: Deletes one of your own messages, for both people
+ *     tags:
+ *       - Resource
+ *     responses:
+ *       200:
+ *         description: <code>{status:string}</code>
+ *       403:
+ *         description: The message was sent by someone else
+ *       404:
+ *         description: No such message
+ */
+router.delete('/messages/:id', authMiddleware, h(messageController.deleteMessage))
+
+/**
+ * @swagger
  * /activity:
  *   get:
  *     summary: Gets activity feed from followed users

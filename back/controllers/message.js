@@ -100,6 +100,38 @@ class MessageController {
         return res.send({ status: 'ok' })
     }
 
+    /** Deletes one of your own messages for both people in the conversation. */
+    async deleteMessage(req, res) {
+        const id = toId(req.params.id)
+        const message = id ? await prisma.message.findUnique({ where: { id } }) : null
+        if (!message) {
+            return res.status(404).send({ status: 'error', message: 'no such message' })
+        }
+        if (message.senderId !== req.user.id) {
+            return res.status(403).send({ status: 'error', message: 'you can only delete your own messages' })
+        }
+        await prisma.message.delete({ where: { id } })
+        return res.send({ status: 'ok' })
+    }
+
+    /** Deletes every message between the current user and another user. */
+    async deleteConversation(req, res) {
+        const me = req.user.id
+        const other = toId(req.params.otherUserId)
+        if (!other) {
+            return res.status(400).send({ status: 'error', message: 'otherUserId is required' })
+        }
+        const { count } = await prisma.message.deleteMany({
+            where: {
+                OR: [
+                    { senderId: me, receiverId: other },
+                    { senderId: other, receiverId: me },
+                ],
+            },
+        })
+        return res.send({ status: 'ok', payload: count })
+    }
+
     /** Unread messages sent to the current user (people they blocked or who blocked them are left out). */
     async getUnreadCount(req, res) {
         const blockedIds = await getBlockedIds(req.user.id)
