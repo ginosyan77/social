@@ -450,7 +450,7 @@ export const Messages = () => {
                           <div
                             className={`max-w-[80%] px-3.5 py-2 sm:max-w-[70%] ${
                               mine
-                                ? "rounded-2xl rounded-br-md bg-brand-600 text-white"
+                                ? "rounded-2xl rounded-br-md bg-brand-600 text-on-brand"
                                 : "rounded-2xl rounded-bl-md border border-line bg-surface text-ink"
                             }`}
                           >
@@ -459,7 +459,7 @@ export const Messages = () => {
                             </p>
                             <div
                               className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
-                                mine ? "text-white/80" : "text-muted"
+                                mine ? "text-on-brand/70" : "text-muted"
                               }`}
                             >
                               <span>{messageTime(message.createdAt)}</span>

@@ -36,9 +36,9 @@ const FILTERS: { type: ActivityFilter; label: string }[] = [
 
 const KIND: Record<ActivityKind, { icon: LucideIcon; className: string }> = {
   like: { icon: Heart, className: "bg-like text-white" },
-  comment: { icon: MessageCircle, className: "bg-brand-600 text-white" },
-  follow: { icon: UserPlus, className: "bg-ink text-white" },
-  repost: { icon: Repeat2, className: "bg-success text-white" },
+  comment: { icon: MessageCircle, className: "bg-brand-600 text-on-brand" },
+  follow: { icon: UserPlus, className: "bg-ink text-canvas" },
+  repost: { icon: Repeat2, className: "bg-success text-canvas" },
 };
 
 const fullName = (user?: ActivityUser | null) => (user ? `${user.name} ${user.surname}`.trim() : "Someone");

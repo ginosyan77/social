@@ -98,7 +98,15 @@
 @layer components {
   /* Page shell */
   .page {
-    @apply mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8;
+    /* Same outer box as .page-wide so every page starts on the same left
+       line; the extra right padding keeps the content column narrow (39rem). */
+    @apply mx-auto w-full max-w-5xl py-6 pl-4 sm:py-8 sm:pl-6;
+    padding-right: max(1rem, calc(min(100%, 64rem) - 40.5rem));
+  }
+  @media (min-width: 640px) {
+    .page {
+      padding-right: max(1.5rem, calc(min(100%, 64rem) - 40.5rem));
+    }
   }
   .page-wide {
     @apply mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8;

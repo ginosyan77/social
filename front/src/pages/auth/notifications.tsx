@@ -23,9 +23,9 @@ interface INotification {
 
 const KIND: Record<NotificationKind, { icon: LucideIcon; className: string; text: string }> = {
   like: { icon: Heart, className: "bg-like text-white", text: "liked your post" },
-  comment: { icon: MessageCircle, className: "bg-brand-600 text-white", text: "commented on your post" },
-  follow: { icon: UserPlus, className: "bg-ink text-white", text: "started following you" },
-  repost: { icon: Repeat2, className: "bg-success text-white", text: "reposted your post" },
+  comment: { icon: MessageCircle, className: "bg-brand-600 text-on-brand", text: "commented on your post" },
+  follow: { icon: UserPlus, className: "bg-ink text-canvas", text: "started following you" },
+  repost: { icon: Repeat2, className: "bg-success text-canvas", text: "reposted your post" },
 };
 
 export const Notifications = () => {

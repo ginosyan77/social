@@ -34,7 +34,7 @@ interface NavItem {
 
 const Brand = () => (
   <Link to="/profile/feed" className="flex items-center gap-2.5">
-    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
+    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-on-brand shadow-sm">
       <GalleryVerticalEnd className="h-5 w-5" aria-hidden="true" />
     </span>
     <span className="text-lg font-semibold tracking-tight text-ink">Ginosyan's</span>
@@ -221,7 +221,7 @@ export const Layout = () => {
           <div className="fixed inset-0 top-14 z-30 lg:hidden">
             <button
               type="button"
-              className="absolute inset-0 bg-ink/40"
+              className="absolute inset-0 bg-scrim/40"
               aria-label="Close menu"
               onClick={() => setMobileMenuOpen(false)}
             />

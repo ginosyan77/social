@@ -223,7 +223,7 @@ export const Stories = () => {
           >
             <span className="relative">
               <Avatar src={user.picture} name={fullName(user)} size="lg" />
-              <span className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-white ring-2 ring-surface">
+              <span className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-on-brand ring-2 ring-surface">
                 <Plus className="h-4 w-4" aria-hidden="true" />
               </span>
             </span>
@@ -316,7 +316,7 @@ export const Stories = () => {
       {/* Viewer: the one dark surface in the app, because it is a media viewer */}
       {viewer && currentGroup && currentStory && (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-ink/95 text-white"
+          className="fixed inset-0 z-50 flex flex-col bg-scrim/95 text-white"
           role="dialog"
           aria-modal="true"
           aria-label={`Story by ${fullName(currentGroup.user)}`}

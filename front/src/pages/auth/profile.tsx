@@ -59,7 +59,7 @@ export const PostGrid = ({ posts }: { posts: ProfilePost[] }) => (
                 <span className="line-clamp-5 text-sm break-words text-body">{post.title || "Untitled post"}</span>
               </span>
             )}
-            <span className="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-ink/60 px-3 py-2 text-[13px] font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+            <span className="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-scrim/60 px-3 py-2 text-[13px] font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
               <span className="inline-flex items-center gap-1">
                 <Heart className="h-4 w-4" aria-hidden="true" />
                 {likes}
