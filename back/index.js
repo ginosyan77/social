@@ -8,6 +8,7 @@ import swaggerJsdoc from 'swagger-jsdoc';
 import apiRoutes from './routes/api.js';
 import prisma from './lib/prisma.js'
 import { asyncHandler } from './lib/helpers.js'
+import { discardFailedUploads } from './lib/uploads.js'
 import cors from 'cors'
 import cookieParser from 'cookie-parser';
 
@@ -78,6 +79,8 @@ if (!IS_PRODUCTION) {
 
 // Routes
 
+// A rejected upload leaves no file behind
+app.use(discardFailedUploads)
 app.use('/', apiRoutes);
 
 app.use((req, res) => {

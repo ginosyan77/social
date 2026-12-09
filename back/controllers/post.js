@@ -1,4 +1,5 @@
 import prisma from '../lib/prisma.js'
+import { removeUnusedUploads } from '../lib/uploads.js'
 import { publicUser, toId, nowSeconds, extractHashtags, postInclude, shapePost, shapeComment, visiblePostsWhere, getBlockedIds, notifyMentions } from '../lib/helpers.js'
 
 const STORY_LIFETIME_SECONDS = 24 * 60 * 60
@@ -57,7 +58,10 @@ class PostController {
             return res.send({ status: 'error', message: 'you do not have rights to delete this post' })
         }
 
+        const images = await prisma.postImage.findMany({ where: { postId: id }, select: { picture: true } })
         await prisma.post.delete({ where: { id } })
+        // The photos go with the post
+        await removeUnusedUploads([post.picture, ...images.map(image => image.picture)])
         return res.send({ status: 'ok', payload: id })
     }
 

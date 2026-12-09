@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt'
 import prisma from '../lib/prisma.js'
+import { removeUnusedUploads } from '../lib/uploads.js'
 import { startSession } from '../lib/middleware.js'
 import { publicUser, toId, extractHashtags, postInclude, shapePost, visiblePostsWhere, getBlockedIds } from '../lib/helpers.js'
 
@@ -238,6 +239,8 @@ class UserController {
         }
         const source = '/images/' + req.file.filename
         await prisma.user.update({ where: { id: req.user.id }, data: { picture: source } })
+        // The previous picture is not needed any more
+        await removeUnusedUploads([req.user.picture])
         res.send({ status: 'ok', message: 'picture uploaded successfully', payload: source })
     }
 
@@ -247,6 +250,7 @@ class UserController {
         }
         const source = '/images/' + req.file.filename
         await prisma.user.update({ where: { id: req.user.id }, data: { cover: source } })
+        await removeUnusedUploads([req.user.cover])
         res.send({ status: 'ok', message: 'cover uploaded successfully', payload: source })
     }
 

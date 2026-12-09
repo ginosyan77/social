@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
-import { CircleAlert, Heart, MessageCircle, Newspaper, Pencil, Repeat2, Trash2, X } from "lucide-react";
+import { Bookmark, CircleAlert, Heart, MessageCircle, Newspaper, Pencil, Repeat2, Trash2, X } from "lucide-react";
 import { Axios } from "../../lib/api";
 import { IContext, IResponse, IUser, Post } from "../../types";
-import { mediaUrl } from "../../lib/helpers/image";
+import { MentionInput, RichText, useMentionField } from "../../lib/mentions";
+import { PhotoCarousel, postImages } from "../../components/carousel";
 import { Avatar, EmptyState, PageHeader, timeAgo } from "../../components/ui";
 import { StoriesBar } from "./stories";
 
@@ -24,6 +25,10 @@ export type FeedPost = Omit<Post, "picture" | "comments" | "likes"> & {
   likesCount?: number;
   commentsCount?: number;
   score?: number;
+  /** Every photo of the post, in order (the first one is also `picture`) */
+  images?: string[];
+  /** The signed-in user saved this post */
+  isBookmarked?: boolean;
 };
 
 /** Message from an API error response, or a fallback. */
@@ -37,23 +42,14 @@ export const apiError = (err: unknown, fallback: string): string => {
 
 const HASHTAG = /(#[\p{L}\p{N}_]+)/gu;
 
-/** Post text with #hashtags turned into links. */
+/** Post text with #hashtags and @mentions turned into links. */
 export const PostText = ({ text, className = "" }: { text?: string | null; className?: string }) => {
   if (!text) return null;
-  const parts: ReactNode[] = text.split(HASHTAG).map((part, index) =>
-    index % 2 === 1 ? (
-      <Link
-        key={index}
-        to={`/profile/hashtag/${encodeURIComponent(part.slice(1))}`}
-        className="font-medium text-brand-600 hover:text-brand-700 hover:underline"
-      >
-        {part}
-      </Link>
-    ) : (
-      part
-    ),
+  return (
+    <p className={`text-[15px] break-words whitespace-pre-wrap text-body ${className}`}>
+      <RichText text={text} />
+    </p>
   );
-  return <p className={`text-[15px] break-words whitespace-pre-wrap text-body ${className}`}>{parts}</p>;
 };
 
 export const isOwnPost = (post: FeedPost, user?: IUser | null): boolean =>
@@ -101,9 +97,11 @@ export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelet
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [liking, setLiking] = useState(false);
   const [reposting, setReposting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const author = post.author ?? fallbackAuthor ?? null;
+  const images = postImages(post);
   const authorName = author ? `${author.name} ${author.surname}`.trim() : "Unknown user";
   const authorLink = author ? (user && author.id === user.id ? "/profile" : `/profile/${author.id}`) : null;
   const own = isOwnPost(post, user);
@@ -143,6 +141,22 @@ export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelet
       })
       .catch((err) => setError(apiError(err, "Could not repost. Try again.")))
       .finally(() => setReposting(false));
+  };
+
+  const handleBookmark = () => {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    Axios.post<IResponse<string>>(`/posts/bookmark/${post.id}`)
+      .then((res) => {
+        if (res.data.status === "error") {
+          setError(res.data.message || "Could not save the post. Try again.");
+          return;
+        }
+        onChange({ ...post, isBookmarked: res.data.payload === "saved" });
+      })
+      .catch((err) => setError(apiError(err, "Could not save the post. Try again.")))
+      .finally(() => setSaving(false));
   };
 
   return (
@@ -191,20 +205,25 @@ export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelet
 
       {post.title && <PostText text={post.title} className="px-4 pt-3 sm:px-5" />}
 
-      {post.picture && (
+      {images.length === 1 && (
         <button
           type="button"
           onClick={openComments}
           aria-label="Open post and comments"
           className="mt-3 block w-full cursor-pointer border-y border-line bg-subtle"
         >
-          <img
-            src={mediaUrl(post.picture)}
-            alt={post.title ? `Photo: ${post.title}` : `Photo posted by ${authorName}`}
-            loading="lazy"
-            className="max-h-[32rem] w-full object-cover"
-          />
+          <PhotoCarousel images={images} alt={`Photo posted by ${authorName}`} className="max-h-[32rem]" />
         </button>
+      )}
+      {images.length > 1 && (
+        <div className="mt-3 cursor-pointer border-y border-line bg-subtle">
+          <PhotoCarousel
+            images={images}
+            alt={`Photos posted by ${authorName}`}
+            className="h-[24rem] w-full sm:h-[32rem]"
+            onOpen={openComments}
+          />
+        </div>
       )}
 
       {error && (
@@ -246,6 +265,17 @@ export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelet
         >
           <Repeat2 className="h-[18px] w-[18px]" aria-hidden="true" />
           {post.repostsCount || 0}
+        </button>
+        <button
+          type="button"
+          onClick={handleBookmark}
+          disabled={saving}
+          aria-pressed={!!post.isBookmarked}
+          aria-label={post.isBookmarked ? "Remove from saved" : "Save post"}
+          title={post.isBookmarked ? "Saved" : "Save"}
+          className={`btn btn-ghost ml-auto px-3 ${post.isBookmarked ? "text-brand-600 hover:text-brand-700" : ""}`}
+        >
+          <Bookmark className={`h-[18px] w-[18px] ${post.isBookmarked ? "fill-current" : ""}`} aria-hidden="true" />
         </button>
       </div>
 
@@ -291,11 +321,11 @@ interface CommentsDialogProps {
 const CommentsDialog = ({ post, user, author, liked, liking, onLike, onChange, onClose }: CommentsDialogProps) => {
   const [comments, setComments] = useState<PostComment[]>(post.comments ?? []);
   const [loading, setLoading] = useState(true);
-  const [text, setText] = useState("");
+  const field = useMentionField();
   const [sending, setSending] = useState(false);
   const [removingId, setRemovingId] = useState<number | null>(null);
   const [error, setError] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // The card can re-render while a request is running: always report against its latest state
   const latest = useRef({ post, onChange });
@@ -336,7 +366,7 @@ const CommentsDialog = ({ post, user, author, liked, liking, onLike, onChange, o
 
   const handleSend = (event: React.FormEvent) => {
     event.preventDefault();
-    const value = text.trim();
+    const value = field.value();
     if (!value || sending) return;
     setSending(true);
     setError("");
@@ -347,7 +377,7 @@ const CommentsDialog = ({ post, user, author, liked, liking, onLike, onChange, o
           setError(res.data.message || "Could not send your comment. Try again.");
           return;
         }
-        setText("");
+        field.reset();
         const comment: PostComment = { ...created, content: created.content ?? value, user: created.user ?? user ?? undefined };
         apply([...comments.filter((item) => item.id !== comment.id), comment]);
         requestAnimationFrame(() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }));
@@ -376,6 +406,7 @@ const CommentsDialog = ({ post, user, author, liked, liking, onLike, onChange, o
   const ownPost = isOwnPost(post, user);
   const time = timeAgo(post.createdAt);
   const likes = likeCount(post);
+  const images = postImages(post);
 
   return createPortal(
     <div className="modal-backdrop comments-in" onClick={onClose}>
@@ -388,16 +419,12 @@ const CommentsDialog = ({ post, user, author, liked, liking, onLike, onChange, o
         aria-label={`Post by ${authorName}`}
         onClick={(event) => event.stopPropagation()}
         className={`comments-panel-in flex h-[min(88dvh,44rem)] w-full overflow-hidden rounded-3xl border border-line bg-surface shadow-pop ${
-          post.picture ? "max-w-5xl flex-col md:flex-row" : "max-w-lg flex-col"
+          images.length ? "max-w-5xl flex-col md:flex-row" : "max-w-lg flex-col"
         }`}
       >
-        {post.picture && (
-          <div className="flex max-h-[34dvh] min-h-0 shrink-0 items-center justify-center bg-black md:max-h-none md:w-[56%]">
-            <img
-              src={mediaUrl(post.picture)}
-              alt={post.title ? `Photo: ${post.title}` : `Photo posted by ${authorName}`}
-              className="h-full w-full object-contain"
-            />
+        {images.length > 0 && (
+          <div className="flex h-[34dvh] min-h-0 shrink-0 items-center justify-center bg-black md:h-auto md:w-[56%]">
+            <PhotoCarousel images={images} alt={`Photo posted by ${authorName}`} fit="contain" className="h-full w-full" />
           </div>
         )}
 
@@ -465,7 +492,7 @@ const CommentsDialog = ({ post, user, author, liked, liking, onLike, onChange, o
                           ) : (
                             <span className="mr-1.5 font-semibold text-ink">{name}</span>
                           )}
-                          {comment.content}
+                          <RichText text={comment.content} />
                         </p>
                         {when && <p className="mt-0.5 text-xs text-muted">{when}</p>}
                       </div>
@@ -520,21 +547,19 @@ const CommentsDialog = ({ post, user, author, liked, liking, onLike, onChange, o
               <label htmlFor={`comment-${post.id}`} className="sr-only">
                 Your comment
               </label>
-              <input
+              <MentionInput
+                field={field}
                 id={`comment-${post.id}`}
-                ref={inputRef}
-                type="text"
-                className="h-11 min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-muted focus:outline-none"
-                placeholder="Add a comment…"
-                autoComplete="off"
+                inputRef={inputRef}
+                placement="top"
+                className="h-11 w-full min-w-0 bg-transparent text-[15px] text-ink placeholder:text-muted focus:outline-none"
+                placeholder="Add a comment… Type @ to mention someone"
                 maxLength={500}
-                value={text}
-                onChange={(event) => setText(event.target.value)}
               />
               <button
                 type="submit"
                 className="shrink-0 cursor-pointer px-1 text-sm font-semibold text-brand-600 transition-opacity hover:text-brand-700 disabled:cursor-default disabled:opacity-40"
-                disabled={sending || !text.trim()}
+                disabled={sending || !field.text.trim()}
               >
                 {sending ? "Posting…" : "Post"}
               </button>
@@ -574,7 +599,7 @@ interface EditPostModalProps {
 }
 
 export const EditPostModal = ({ post, onClose, onSaved }: EditPostModalProps) => {
-  const [text, setText] = useState(post.title || "");
+  const field = useMentionField(post.title || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -586,7 +611,7 @@ export const EditPostModal = ({ post, onClose, onSaved }: EditPostModalProps) =>
     return () => window.removeEventListener("keydown", onKey);
   }, [saving, onClose]);
 
-  const title = text.trim();
+  const title = field.value();
   // A post needs text or a picture
   const invalid = !title && !post.picture;
 
@@ -624,13 +649,13 @@ export const EditPostModal = ({ post, onClose, onSaved }: EditPostModalProps) =>
         <label htmlFor="edit-post-text" className="label">
           Text
         </label>
-        <textarea
+        <MentionInput
+          field={field}
+          multiline
+          rows={4}
           id="edit-post-text"
           className={`input ${error ? "input-error" : ""}`}
-          rows={4}
-          value={text}
           autoFocus
-          onChange={(event) => setText(event.target.value)}
           placeholder="What do you want to say?"
         />
         {error ? (
@@ -638,7 +663,7 @@ export const EditPostModal = ({ post, onClose, onSaved }: EditPostModalProps) =>
             {error}
           </p>
         ) : (
-          <p className="field-hint">Use #hashtags to make the post easier to find.</p>
+          <p className="field-hint">Use #hashtags to make the post easier to find and @ to mention people.</p>
         )}
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
@@ -666,6 +691,8 @@ export const ErrorBanner = ({ message, onRetry }: { message: string; onRetry?: (
   </div>
 );
 
+const FEED_PAGE_SIZE = 10;
+
 export const Feed = () => {
   const { user } = useOutletContext<IContext>();
   const [posts, setPosts] = useState<FeedPost[]>([]);
@@ -674,19 +701,61 @@ export const Feed = () => {
   const [actionError, setActionError] = useState("");
   const [editingPost, setEditingPost] = useState<FeedPost | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  // Infinite scroll: the id of the last post loaded, null once the end is reached
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
+  const sentinel = useRef<HTMLDivElement>(null);
+  const loadingMoreRef = useRef(false);
 
   const fetchFeed = () => {
     setLoading(true);
     setLoadError("");
-    Axios.get<IResponse<FeedPost[]>>("/feed")
-      .then((res) => setPosts(Array.isArray(res.data.payload) ? res.data.payload : []))
+    setMoreError("");
+    Axios.get<IResponse<FeedPost[]> & { nextCursor?: number | null }>("/feed", { params: { limit: FEED_PAGE_SIZE } })
+      .then((res) => {
+        setPosts(Array.isArray(res.data.payload) ? res.data.payload : []);
+        setNextCursor(res.data.nextCursor ?? null);
+      })
       .catch((err) => setLoadError(apiError(err, "Could not load your feed.")))
       .finally(() => setLoading(false));
   };
 
+  const loadMore = useCallback(() => {
+    if (nextCursor === null || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setMoreError("");
+    Axios.get<IResponse<FeedPost[]> & { nextCursor?: number | null }>("/feed", {
+      params: { limit: FEED_PAGE_SIZE, cursor: nextCursor },
+    })
+      .then((res) => {
+        const page = Array.isArray(res.data.payload) ? res.data.payload : [];
+        // A post can shift between pages when something new was posted meanwhile: never show it twice
+        setPosts((current) => [...current, ...page.filter((post) => !current.some((item) => item.id === post.id))]);
+        setNextCursor(res.data.nextCursor ?? null);
+      })
+      .catch((err) => setMoreError(apiError(err, "Could not load more posts.")))
+      .finally(() => {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      });
+  }, [nextCursor]);
+
   useEffect(() => {
     fetchFeed();
   }, []);
+
+  // Load the next page shortly before the end of the list comes into view
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || nextCursor === null || moreError) return;
+    const observer = new IntersectionObserver((entries) => entries[0]?.isIntersecting && loadMore(), {
+      rootMargin: "600px 0px",
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loadMore, nextCursor, moreError, posts.length]);
 
   const replacePost = (next: FeedPost) =>
     setPosts((current) => current.map((post) => (post.id === next.id ? next : post)));
@@ -746,6 +815,13 @@ export const Feed = () => {
               deleting={deletingId === post.id}
             />
           ))}
+
+          <div ref={sentinel} aria-hidden="true" />
+          {loadingMore && <PostListSkeleton count={1} />}
+          {moreError && <ErrorBanner message={moreError} onRetry={loadMore} />}
+          {nextCursor === null && posts.length > FEED_PAGE_SIZE && (
+            <p className="py-6 text-center text-sm text-muted">You’re all caught up.</p>
+          )}
         </div>
       )}
 

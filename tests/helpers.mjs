@@ -74,18 +74,37 @@ export const checker = () => {
     }
 }
 
-/** Deletes the temporary accounts of this run with everything they own, and their uploaded files. */
+/** When this run started: test uploads are the files created after it */
+const startedAt = Date.now()
+
+/**
+ * Deletes the temporary accounts of this run with everything they own, and
+ * every picture the run uploaded (the test pixel, saved after the run started,
+ * that no row uses), including uploads the server refused or left behind.
+ */
 export const removeTestAccounts = async () => {
-    const users = await prisma.user.findMany({ where: { login: { contains: stamp } }, select: { id: true, picture: true, cover: true } })
-    const ids = users.map(user => user.id)
-    if (ids.length) {
-        const pictures = [
-            ...(await prisma.post.findMany({ where: { userId: { in: ids } }, select: { picture: true } })).map(x => x.picture),
-            ...(await prisma.story.findMany({ where: { userId: { in: ids } }, select: { picture: true } })).map(x => x.picture),
-            ...users.flatMap(user => [user.picture, user.cover]),
-        ]
-        await prisma.user.deleteMany({ where: { id: { in: ids } } })
-        pictures.filter(p => p?.startsWith('/images/')).forEach(p => fs.rmSync(path.join(IMAGES_DIR, path.basename(p)), { force: true }))
+    await prisma.user.deleteMany({ where: { login: { contains: stamp } } })
+
+    const used = new Set(
+        (
+            await Promise.all([
+                prisma.user.findMany({ select: { picture: true, cover: true } }),
+                prisma.post.findMany({ where: { picture: { not: null } }, select: { picture: true } }),
+                prisma.postImage.findMany({ select: { picture: true } }),
+                prisma.story.findMany({ where: { picture: { not: null } }, select: { picture: true } }),
+                prisma.message.findMany({ where: { picture: { not: null } }, select: { picture: true } }),
+            ])
+        )
+            .flat()
+            .flatMap(row => Object.values(row))
+            .filter(Boolean)
+            .map(picture => path.basename(picture))
+    )
+    for (const name of fs.readdirSync(IMAGES_DIR)) {
+        const file = path.join(IMAGES_DIR, name)
+        const stat = fs.statSync(file)
+        if (stat.mtimeMs < startedAt - 1000 || stat.size !== PNG.length || used.has(name)) continue
+        if (fs.readFileSync(file).equals(PNG)) fs.rmSync(file, { force: true })
     }
     await prisma.$disconnect()
 }
