@@ -1,21 +1,58 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FormEvent,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type TouchEvent as ReactTouchEvent,
+} from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
-import { ArrowLeft, Check, CheckCheck, MessageCircle, Plus, Search, Send, Trash2, Users, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  CheckCheck,
+  Copy,
+  ImagePlus,
+  MessageCircle,
+  MoreVertical,
+  Plus,
+  Reply,
+  Search,
+  Send,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import { Axios } from "../../lib/api";
 import { IContext, IResponse, IUser } from "../../types";
+import { mediaUrl } from "../../lib/helpers/image";
 import { refreshCounters } from "./layout";
 import { Avatar, EmptyState, Loader, PageHeader, timeAgo } from "../../components/ui";
+
+interface IReaction {
+  emoji: string;
+  userId: number;
+}
 
 interface IMessage {
   id: number;
   senderId: number;
   receiverId: number;
   content: string;
+  /** Photo sent with (or instead of) the text */
+  picture?: string | null;
   read: number | boolean;
   createdAt: number | string;
   sender?: IUser;
   receiver?: IUser;
+  /** The message this one answers (null when it was deleted for everyone) */
+  replyTo?: { id: number; senderId: number; content: string | null; picture?: string | null } | null;
+  /** The story this message answers */
+  story?: { id: number; userId: number; picture: string; isExpired: boolean } | null;
+  reactions?: IReaction[];
 }
 
 interface IConversation {
@@ -23,6 +60,16 @@ interface IConversation {
   lastMessage?: IMessage | null;
   unreadCount: number;
 }
+
+type DeleteScope = "me" | "everyone";
+
+/** Right-click / long-press menu on a message or on a conversation */
+type Menu = { x: number; y: number; openedAt: number } & ({ kind: "message"; message: IMessage } | { kind: "chat"; user: IUser });
+
+/** Must match the emoji the API accepts */
+const REACTIONS = ["❤️", "😂", "😮", "😢", "👍", "🔥"];
+const LONG_PRESS_MS = 450;
+const MAX_MESSAGE_LENGTH = 2000;
 
 const errorMessage = (err: unknown, fallback: string): string => {
   if (axios.isAxiosError(err)) {
@@ -47,6 +94,68 @@ const messageTime = (value: number | string): string => {
   const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   if (date.toDateString() === new Date().toDateString()) return time;
   return `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
+};
+
+/** One line describing a message, for previews (conversation list, reply quotes). */
+const snippet = (message?: { content?: string | null; picture?: string | null } | null): string =>
+  message?.content?.trim() || (message?.picture ? "📷 Photo" : "Message");
+
+/** Reactions grouped by emoji, in the order they were first used. */
+const groupReactions = (reactions: IReaction[] = []) => {
+  const groups = new Map<string, number[]>();
+  reactions.forEach(({ emoji, userId }) => groups.set(emoji, [...(groups.get(emoji) ?? []), userId]));
+  return [...groups.entries()].map(([emoji, userIds]) => ({ emoji, userIds }));
+};
+
+/**
+ * Right click on desktop, long press on touch screens.
+ * `bind(open)` gives the handlers; `swallowClick()` is true once for the click that ends a long press.
+ */
+const useLongPress = () => {
+  const timer = useRef<number | undefined>(undefined);
+  const fired = useRef(false);
+
+  const cancel = () => window.clearTimeout(timer.current);
+
+  const bind = (open: (x: number, y: number, target: HTMLElement) => void) => ({
+    onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      cancel();
+      // The keyboard menu key sends no position: open next to the element
+      if (event.clientX === 0 && event.clientY === 0) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        open(rect.left + rect.width / 2, rect.top + rect.height / 2, event.currentTarget);
+      } else {
+        open(event.clientX, event.clientY, event.currentTarget);
+      }
+    },
+    onTouchStart: (event: ReactTouchEvent<HTMLElement>) => {
+      fired.current = false;
+      const touch = event.touches[0];
+      const target = event.currentTarget;
+      cancel();
+      timer.current = window.setTimeout(() => {
+        fired.current = true;
+        navigator.vibrate?.(10);
+        open(touch.clientX, touch.clientY, target);
+      }, LONG_PRESS_MS);
+    },
+    onTouchMove: cancel,
+    onTouchEnd: (event: ReactTouchEvent<HTMLElement>) => {
+      cancel();
+      // The menu is open: do not let the finger lift count as a tap
+      if (fired.current) event.preventDefault();
+    },
+    onTouchCancel: cancel,
+  });
+
+  const swallowClick = () => {
+    if (!fired.current) return false;
+    fired.current = false;
+    return true;
+  };
+
+  return { bind, swallowClick };
 };
 
 interface NewMessageModalProps {
@@ -183,19 +292,25 @@ export const Messages = () => {
   const [threadError, setThreadError] = useState("");
 
   const [draft, setDraft] = useState("");
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  const [replyTo, setReplyTo] = useState<IMessage | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [deletingChat, setDeletingChat] = useState(false);
-  /** Right-click menu on one of my messages or on a conversation in the list */
-  const [menu, setMenu] = useState<
-    { x: number; y: number; message: IMessage; chat?: never } | { x: number; y: number; chat: IUser; message?: never } | null
-  >(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
+  const [highlightId, setHighlightId] = useState<number | null>(null);
 
   const activeIdRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const lastCount = useRef(0);
+  const { bind, swallowClick } = useLongPress();
 
   const loadConversations = () => {
     setLoading(true);
@@ -231,14 +346,25 @@ export const Messages = () => {
     loadConversations();
   }, []);
 
+  const clearPhoto = () => {
+    setPhoto((current) => {
+      if (current) URL.revokeObjectURL(current.url);
+      return null;
+    });
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
   // Open a thread: load its messages and mark them as read
   useEffect(() => {
     const id = activeUser?.id ?? null;
     activeIdRef.current = id;
+    lastCount.current = 0;
     setMessages([]);
     setThreadError("");
     setSendError("");
     setDraft("");
+    setReplyTo(null);
+    clearPhoto();
     if (id === null) return;
 
     loadThread(id);
@@ -250,56 +376,22 @@ export const Messages = () => {
       .catch(() => undefined);
   }, [activeUser?.id]);
 
-  // Keep the newest message in view
+  // Jump to the newest message when the thread opens or a message is added (not on reactions)
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && messages.length > lastCount.current) el.scrollTop = el.scrollHeight;
+    lastCount.current = messages.length;
   }, [messages, threadLoading]);
 
-  const sendMessage = (e: FormEvent) => {
-    e.preventDefault();
-    const content = draft.trim();
-    if (!content || !activeUser || sending) return;
-    const receiver = activeUser;
-
-    setSending(true);
-    setSendError("");
-    Axios.post<IResponse<IMessage>>("/messages", { receiverId: receiver.id, content })
-      .then((res) => {
-        const created = res.data.payload;
-        const message: IMessage =
-          created && typeof created === "object" && created.id
-            ? created
-            : {
-                id: Date.now(),
-                senderId: me.id,
-                receiverId: receiver.id,
-                content,
-                read: 0,
-                createdAt: Math.floor(Date.now() / 1000),
-              };
-        if (activeIdRef.current === receiver.id) {
-          setMessages((prev) => [...prev, message]);
-          setDraft("");
-        }
-        setConversations((prev) => [
-          { user: receiver, lastMessage: message, unreadCount: 0 },
-          ...prev.filter((c) => c.user.id !== receiver.id),
-        ]);
-      })
-      .catch((err) => setSendError(errorMessage(err, "Your message could not be sent. Try again.")))
-      .finally(() => {
-        setSending(false);
-        inputRef.current?.focus();
-      });
-  };
-
-  // Close the right-click menu on any click, scroll, resize or Escape
+  // Close the menu on a click elsewhere, scroll, resize or Escape
   useEffect(() => {
     if (!menu) return;
-    const close = () => setMenu(null);
+    const close = () => {
+      // The tap that ended a long press arrives right after the menu opened
+      if (Date.now() - menu.openedAt > 350) setMenu(null);
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") setMenu(null);
     };
     window.addEventListener("click", close);
     window.addEventListener("resize", close);
@@ -313,44 +405,181 @@ export const Messages = () => {
     };
   }, [menu]);
 
-  const deleteMessage = (message: IMessage) => {
+  // Keep the menu inside the window
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current) {
+      setMenuPos(null);
+      return;
+    }
+    const { width, height } = menuRef.current.getBoundingClientRect();
+    const margin = 8;
+    setMenuPos({
+      left: Math.max(margin, Math.min(menu.x, window.innerWidth - width - margin)),
+      top: menu.y + height + margin > window.innerHeight ? Math.max(margin, menu.y - height) : menu.y,
+    });
+  }, [menu]);
+
+  // Escape closes the photo viewer, or cancels the reply
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (lightbox) setLightbox(null);
+      else if (replyTo && !menu) setReplyTo(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightbox, replyTo, menu]);
+
+  const openMenu = (next: Omit<Menu, "openedAt">) => setMenu({ ...next, openedAt: Date.now() } as Menu);
+
+  const handlePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setSendError("Choose an image file.");
+      return;
+    }
+    setSendError("");
+    clearPhoto();
+    setPhoto({ file, url: URL.createObjectURL(file) });
+    inputRef.current?.focus();
+  };
+
+  const upsertConversation = (other: IUser, lastMessage: IMessage) =>
+    setConversations((prev) => [
+      { user: other, lastMessage, unreadCount: 0 },
+      ...prev.filter((c) => c.user.id !== other.id),
+    ]);
+
+  const sendMessage = (e: FormEvent) => {
+    e.preventDefault();
+    const content = draft.trim();
+    if ((!content && !photo) || !activeUser || sending) return;
+    const receiver = activeUser;
+
+    // A photo goes as multipart form data, text alone as JSON
+    let body: FormData | Record<string, unknown>;
+    if (photo) {
+      body = new FormData();
+      body.append("receiverId", String(receiver.id));
+      body.append("content", content);
+      body.append("photo", photo.file);
+      if (replyTo) body.append("replyToId", String(replyTo.id));
+    } else {
+      body = { receiverId: receiver.id, content, replyToId: replyTo?.id };
+    }
+
+    setSending(true);
+    setSendError("");
+    Axios.post<IResponse<IMessage>>("/messages", body)
+      .then((res) => {
+        const message = res.data.payload;
+        if (!message || typeof message !== "object" || !message.id) {
+          setSendError(res.data.message || "Your message could not be sent. Try again.");
+          return;
+        }
+        if (activeIdRef.current === receiver.id) {
+          setMessages((prev) => [...prev, message]);
+          setDraft("");
+          setReplyTo(null);
+          clearPhoto();
+        }
+        upsertConversation(receiver, message);
+      })
+      .catch((err) => setSendError(errorMessage(err, "Your message could not be sent. Try again.")))
+      .finally(() => {
+        setSending(false);
+        inputRef.current?.focus();
+      });
+  };
+
+  const isMine = (message: { senderId: number }) => Number(message.senderId) === Number(me.id);
+
+  /** After messages left the thread: the conversation preview follows, an empty chat leaves the list. */
+  const afterRemoval = (otherId: number, rest: IMessage[]) => {
+    if (activeIdRef.current === otherId) setMessages(rest);
+    setConversations((prev) =>
+      rest.length === 0
+        ? prev.filter((c) => c.user.id !== otherId)
+        : prev.map((c) => (c.user.id === otherId ? { ...c, lastMessage: rest[rest.length - 1] } : c)),
+    );
+  };
+
+  const deleteMessage = (message: IMessage, scope: DeleteScope) => {
     setMenu(null);
-    if (deletingId !== null) return;
-    const otherId = message.receiverId;
-    setDeletingId(message.id);
-    setThreadError("");
-    Axios.delete(`/messages/${message.id}`)
+    if (busyId !== null) return;
+    const otherId = isMine(message) ? message.receiverId : message.senderId;
+    setBusyId(message.id);
+    setSendError("");
+    Axios.delete(`/messages/${message.id}`, { params: { scope } })
       .then(() => {
-        const rest = messages.filter((item) => item.id !== message.id);
-        if (activeIdRef.current === otherId) setMessages(rest);
-        // Keep the conversation preview in step with the new last message
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.user.id === otherId && c.lastMessage?.id === message.id
-              ? { ...c, lastMessage: rest[rest.length - 1] ?? null }
-              : c
-          )
+        if (replyTo?.id === message.id) setReplyTo(null);
+        afterRemoval(
+          otherId,
+          messages
+            .filter((item) => item.id !== message.id)
+            // Replies keep their text; the quote of a message deleted for everyone disappears
+            .map((item) => (scope === "everyone" && item.replyTo?.id === message.id ? { ...item, replyTo: null } : item)),
         );
       })
       .catch((err) => setSendError(errorMessage(err, "The message could not be deleted. Try again.")))
-      .finally(() => setDeletingId(null));
+      .finally(() => setBusyId(null));
   };
 
-  /** Deletes the chat and every message in it, for both people. */
-  const deleteConversation = (other: IUser | null = activeUser) => {
+  /** Deletes the chat and every message in it, for you only or for both people. */
+  const deleteConversation = (other: IUser, scope: DeleteScope) => {
     setMenu(null);
-    if (!other || deletingChat) return;
-    const otherId = other.id;
+    if (deletingChat) return;
     setDeletingChat(true);
     setSendError("");
-    Axios.delete(`/messages/conversation/${otherId}`)
+    Axios.delete(`/messages/conversation/${other.id}`, { params: { scope } })
       .then(() => {
-        setConversations((prev) => prev.filter((c) => c.user.id !== otherId));
-        if (activeIdRef.current === otherId) setActiveUser(null);
+        setConversations((prev) => prev.filter((c) => c.user.id !== other.id));
+        if (activeIdRef.current === other.id) setActiveUser(null);
         refreshCounters();
       })
       .catch((err) => setSendError(errorMessage(err, "The chat could not be deleted. Try again.")))
       .finally(() => setDeletingChat(false));
+  };
+
+  const react = (message: IMessage, emoji: string) => {
+    setMenu(null);
+    const mineBefore = message.reactions?.find((reaction) => reaction.userId === me.id);
+    // Show it straight away, then take the server's answer
+    const optimistic = [
+      ...(message.reactions ?? []).filter((reaction) => reaction.userId !== me.id),
+      ...(mineBefore?.emoji === emoji ? [] : [{ emoji, userId: me.id }]),
+    ];
+    const setReactions = (reactions: IReaction[]) =>
+      setMessages((prev) => prev.map((item) => (item.id === message.id ? { ...item, reactions } : item)));
+    setReactions(optimistic);
+    Axios.post<IResponse<IReaction[]>>(`/messages/${message.id}/react`, { emoji })
+      .then((res) => Array.isArray(res.data.payload) && setReactions(res.data.payload))
+      .catch((err) => {
+        setReactions(message.reactions ?? []);
+        setSendError(errorMessage(err, "Could not add the reaction. Try again."));
+      });
+  };
+
+  const startReply = (message: IMessage) => {
+    setMenu(null);
+    setReplyTo(message);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  const copyText = (message: IMessage) => {
+    setMenu(null);
+    navigator.clipboard?.writeText(message.content).catch(() => undefined);
+  };
+
+  /** Scrolls to a quoted message and flashes it. */
+  const showOriginal = (id: number) => {
+    const el = document.getElementById(`message-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightId(id);
+    window.setTimeout(() => setHighlightId((current) => (current === id ? null : current)), 1600);
   };
 
   const startConversation = (person: IUser) => {
@@ -359,7 +588,7 @@ export const Messages = () => {
     setActiveUser(existing ? existing.user : person);
   };
 
-  const isMine = (message: IMessage) => Number(message.senderId) === Number(me.id);
+  const replyAuthor = (senderId: number) => (isMine({ senderId }) ? "You" : activeUser ? activeUser.name || fullName(activeUser) : "");
 
   const newMessageButton = (primary: boolean) => (
     <button
@@ -371,6 +600,14 @@ export const Messages = () => {
       New message
     </button>
   );
+
+  const menuMessage = menu?.kind === "message" ? menu.message : null;
+  const myReaction = useMemo(
+    () => menuMessage?.reactions?.find((reaction) => reaction.userId === me.id)?.emoji,
+    [menuMessage, me.id],
+  );
+  const menuItem =
+    "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors";
 
   return (
     <div className="page-wide">
@@ -426,13 +663,12 @@ export const Messages = () => {
                     <li key={other.id}>
                       <button
                         type="button"
-                        onClick={() => setActiveUser(other)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          setMenu({ x: e.clientX, y: e.clientY, chat: other });
-                        }}
+                        onClick={() => !swallowClick() && setActiveUser(other)}
+                        {...bind((x, y) => openMenu({ x, y, kind: "chat", user: other }))}
                         aria-current={selected ? "true" : undefined}
-                        className={`list-row w-full text-left ${selected ? "bg-brand-50 hover:bg-brand-50" : ""}`}
+                        aria-haspopup="menu"
+                        style={{ WebkitTouchCallout: "none" }}
+                        className={`list-row w-full text-left select-none ${selected ? "bg-brand-50 hover:bg-brand-50" : ""}`}
                       >
                         <Avatar src={other.picture} name={fullName(other)} />
                         <span className="min-w-0 flex-1">
@@ -448,7 +684,7 @@ export const Messages = () => {
                           </span>
                           <span className="mt-0.5 flex items-center justify-between gap-2">
                             <span className={`truncate text-[13px] ${unread ? "text-body" : "text-muted"}`}>
-                              {last ? `${isMine(last) ? "You: " : ""}${last.content}` : "No messages yet"}
+                              {last ? `${isMine(last) ? "You: " : ""}${snippet(last)}` : "No messages yet"}
                             </span>
                             {unread && (
                               <span className="badge shrink-0" aria-label={`${conversation.unreadCount} unread`}>
@@ -491,13 +727,18 @@ export const Messages = () => {
                 {messages.length > 0 && (
                   <button
                     type="button"
-                    className="icon-btn ml-auto hover:text-danger"
-                    onClick={() => deleteConversation()}
+                    className="icon-btn ml-auto"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      openMenu({ x: rect.right - 224, y: rect.bottom + 4, kind: "chat", user: activeUser });
+                    }}
                     disabled={deletingChat}
-                    aria-label={`Delete chat with ${fullName(activeUser)}`}
-                    title="Delete chat"
+                    aria-label={`Chat options for ${fullName(activeUser)}`}
+                    aria-haspopup="menu"
+                    title="Chat options"
                   >
-                    <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                    <MoreVertical className="h-[18px] w-[18px]" aria-hidden="true" />
                   </button>
                 )}
               </header>
@@ -528,40 +769,129 @@ export const Messages = () => {
                   <ul className="space-y-2">
                     {messages.map((message) => {
                       const mine = isMine(message);
+                      const reactions = groupReactions(message.reactions);
                       return (
-                        <li key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                        <li
+                          key={message.id}
+                          id={`message-${message.id}`}
+                          className={`flex flex-col ${mine ? "items-end" : "items-start"} ${reactions.length ? "pb-3" : ""}`}
+                        >
+                          {message.story && (
+                            <div className={`mb-1 flex max-w-[80%] flex-col gap-1 ${mine ? "items-end" : "items-start"}`}>
+                              <span className="text-xs text-muted">
+                                {message.story.userId === me.id
+                                  ? `${mine ? "You" : activeUser.name} replied to your story`
+                                  : `You replied to ${activeUser.name}'s story`}
+                              </span>
+                              {message.story.isExpired ? (
+                                <span className="rounded-xl border border-dashed border-line px-3 py-2 text-xs text-muted">
+                                  Story no longer available
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setLightbox(message.story!.picture)}
+                                  className="cursor-pointer overflow-hidden rounded-xl border border-line"
+                                  aria-label="Open the story"
+                                >
+                                  <img
+                                    src={mediaUrl(message.story.picture)}
+                                    alt="Story"
+                                    loading="lazy"
+                                    className="h-36 w-24 object-cover"
+                                  />
+                                </button>
+                              )}
+                            </div>
+                          )}
+
                           <div
-                            onContextMenu={
-                              mine
-                                ? (e) => {
-                                    e.preventDefault();
-                                    setMenu({ x: e.clientX, y: e.clientY, message });
-                                  }
-                                : undefined
-                            }
-                            className={`max-w-[80%] ${deletingId === message.id ? "opacity-50" : ""} px-3.5 py-2 sm:max-w-[70%] ${
+                            {...bind((x, y) => openMenu({ x, y, kind: "message", message }))}
+                            tabIndex={0}
+                            aria-haspopup="menu"
+                            aria-label={`${mine ? "Your message" : `Message from ${activeUser.name}`}: ${snippet(message)}`}
+                            style={{ WebkitTouchCallout: "none" }}
+                            className={`relative max-w-[80%] overflow-hidden transition-[box-shadow,opacity] duration-300 focus-visible:outline-2 sm:max-w-[70%] [@media(pointer:coarse)]:select-none ${
+                              busyId === message.id ? "opacity-50" : ""
+                            } ${highlightId === message.id ? "ring-4 ring-brand-400/60" : ""} ${
                               mine
                                 ? "rounded-2xl rounded-br-md bg-brand-600 text-on-brand"
                                 : "rounded-2xl rounded-bl-md border border-line bg-surface text-ink"
                             }`}
                           >
-                            <p className="text-[15px] leading-snug break-words whitespace-pre-wrap">
-                              {message.content}
-                            </p>
-                            <div
-                              className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
-                                mine ? "text-on-brand/70" : "text-muted"
-                              }`}
-                            >
-                              <span>{messageTime(message.createdAt)}</span>
-                              {mine &&
-                                (Number(message.read) === 1 ? (
-                                  <CheckCheck className="h-3.5 w-3.5" aria-label="Read" />
-                                ) : (
-                                  <Check className="h-3.5 w-3.5" aria-label="Sent" />
-                                ))}
+                            {message.replyTo && (
+                              <button
+                                type="button"
+                                onClick={() => showOriginal(message.replyTo!.id)}
+                                className={`mx-2 mt-2 block w-[calc(100%-1rem)] cursor-pointer rounded-lg border-l-[3px] px-2.5 py-1.5 text-left text-[13px] ${
+                                  mine ? "border-on-brand/50 bg-black/10" : "border-brand-500 bg-subtle"
+                                }`}
+                              >
+                                <span className="block font-semibold">{replyAuthor(message.replyTo.senderId)}</span>
+                                <span className="line-clamp-2 opacity-80">{snippet(message.replyTo)}</span>
+                              </button>
+                            )}
+
+                            {message.picture && (
+                              <button
+                                type="button"
+                                onClick={() => setLightbox(message.picture!)}
+                                className={`block cursor-pointer ${message.replyTo ? "mt-2" : ""}`}
+                                aria-label="Open the photo"
+                              >
+                                <img
+                                  src={mediaUrl(message.picture)}
+                                  alt="Photo"
+                                  loading="lazy"
+                                  className="max-h-80 w-full min-w-40 object-cover"
+                                />
+                              </button>
+                            )}
+
+                            <div className="px-3.5 py-2">
+                              {message.content && (
+                                <p className="text-[15px] leading-snug break-words whitespace-pre-wrap">
+                                  {message.content}
+                                </p>
+                              )}
+                              <div
+                                className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
+                                  mine ? "text-on-brand/70" : "text-muted"
+                                }`}
+                              >
+                                <span>{messageTime(message.createdAt)}</span>
+                                {mine &&
+                                  (Number(message.read) === 1 ? (
+                                    <CheckCheck className="h-3.5 w-3.5" aria-label="Read" />
+                                  ) : (
+                                    <Check className="h-3.5 w-3.5" aria-label="Sent" />
+                                  ))}
+                              </div>
                             </div>
                           </div>
+
+                          {reactions.length > 0 && (
+                            <div className={`-mt-2 flex flex-wrap gap-1 ${mine ? "mr-2 justify-end" : "ml-2"}`}>
+                              {reactions.map(({ emoji, userIds }) => {
+                                const reacted = userIds.includes(me.id);
+                                return (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    onClick={() => react(message, emoji)}
+                                    aria-pressed={reacted}
+                                    aria-label={`${emoji} ${userIds.length}${reacted ? ", including you" : ""}`}
+                                    className={`relative inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-xs shadow-sm ${
+                                      reacted ? "border-brand-400 bg-brand-100 text-brand-700" : "border-line bg-surface text-body"
+                                    }`}
+                                  >
+                                    <span>{emoji}</span>
+                                    {userIds.length > 1 && <span className="tabular-nums">{userIds.length}</span>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </li>
                       );
                     })}
@@ -575,21 +905,74 @@ export const Messages = () => {
                     {sendError}
                   </div>
                 )}
+
+                {(replyTo || photo) && (
+                  <div className="mb-2 flex items-stretch gap-2">
+                    {replyTo && (
+                      <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border-l-[3px] border-brand-500 bg-subtle px-3 py-2">
+                        <Reply className="h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 text-[13px]">
+                          <span className="block font-semibold text-ink">
+                            Replying to {replyAuthor(replyTo.senderId) === "You" ? "yourself" : replyAuthor(replyTo.senderId)}
+                          </span>
+                          <span className="block truncate text-muted">{snippet(replyTo)}</span>
+                        </span>
+                        <button type="button" className="icon-btn h-8 w-8" onClick={() => setReplyTo(null)} aria-label="Cancel reply">
+                          <X className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
+                    {photo && (
+                      <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-line">
+                        <img src={photo.url} alt="Photo to send" className="h-full w-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={clearPhoto}
+                          className="absolute top-1 right-1 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white"
+                          aria-label="Remove photo"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <form onSubmit={sendMessage} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="icon-btn h-11 w-11 shrink-0"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={sending}
+                    aria-label="Add a photo"
+                    title="Add a photo"
+                  >
+                    <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handlePhoto}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  />
                   <input
                     ref={inputRef}
                     type="text"
                     className="input"
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    placeholder={`Message ${activeUser.name ?? ""}`.trim()}
+                    placeholder={photo ? "Add a caption…" : `Message ${activeUser.name ?? ""}`.trim()}
                     aria-label="Message"
+                    maxLength={MAX_MESSAGE_LENGTH}
                     autoComplete="off"
                   />
                   <button
                     type="submit"
                     className="btn btn-primary h-11 w-11 shrink-0 px-0"
-                    disabled={sending || !draft.trim() || threadLoading}
+                    disabled={sending || (!draft.trim() && !photo) || threadLoading}
                     aria-label="Send message"
                   >
                     <Send className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -612,25 +995,111 @@ export const Messages = () => {
 
       {menu && (
         <div
+          ref={menuRef}
           role="menu"
-          className="fixed z-50 min-w-44 rounded-xl border border-line bg-surface p-1 shadow-pop"
+          aria-label={menu.kind === "chat" ? `Chat with ${fullName(menu.user)}` : "Message options"}
+          className="fixed z-50 w-56 rounded-xl border border-line bg-surface p-1 shadow-pop"
           style={{
-            top: Math.min(menu.y, window.innerHeight - 56),
-            left: Math.min(menu.x, window.innerWidth - 184),
+            top: menuPos?.top ?? menu.y,
+            left: menuPos?.left ?? menu.x,
+            visibility: menuPos ? "visible" : "hidden",
           }}
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
         >
+          {menu.kind === "message" ? (
+            <>
+              <div className="flex justify-between px-1 pt-1 pb-1.5" role="group" aria-label="React">
+                {REACTIONS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={myReaction === emoji}
+                    aria-label={`React with ${emoji}`}
+                    onClick={() => react(menu.message, emoji)}
+                    className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-lg transition-transform hover:scale-125 ${
+                      myReaction === emoji ? "bg-brand-100 ring-1 ring-brand-400" : ""
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+              <div className="divider my-1" />
+              <button type="button" role="menuitem" autoFocus className={`${menuItem} text-body hover:bg-subtle`} onClick={() => startReply(menu.message)}>
+                <Reply className="h-4 w-4" aria-hidden="true" />
+                Reply
+              </button>
+              {menu.message.content && (
+                <button type="button" role="menuitem" className={`${menuItem} text-body hover:bg-subtle`} onClick={() => copyText(menu.message)}>
+                  <Copy className="h-4 w-4" aria-hidden="true" />
+                  Copy text
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                className={`${menuItem} text-danger hover:bg-danger-soft`}
+                onClick={() => deleteMessage(menu.message, "me")}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Delete for me
+              </button>
+              {isMine(menu.message) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`${menuItem} text-danger hover:bg-danger-soft`}
+                  onClick={() => deleteMessage(menu.message, "everyone")}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  Delete for everyone
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                autoFocus
+                className={`${menuItem} text-danger hover:bg-danger-soft`}
+                onClick={() => deleteConversation(menu.user, "me")}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Delete chat for me
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={`${menuItem} text-danger hover:bg-danger-soft`}
+                onClick={() => deleteConversation(menu.user, "everyone")}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Delete chat for everyone
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {lightbox && (
+        <div className="modal-backdrop" onClick={() => setLightbox(null)} role="dialog" aria-modal="true" aria-label="Photo">
           <button
             type="button"
-            role="menuitem"
-            autoFocus
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-danger hover:bg-danger-soft"
-            onClick={() => (menu.chat ? deleteConversation(menu.chat) : deleteMessage(menu.message))}
+            className="icon-btn absolute top-3 right-3 text-white/80 hover:text-white"
+            onClick={() => setLightbox(null)}
+            aria-label="Close photo"
           >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            {menu.chat ? "Delete chat" : "Delete message"}
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
+          <img
+            src={mediaUrl(lightbox)}
+            alt="Photo"
+            className="max-h-[90dvh] max-w-full rounded-xl object-contain shadow-pop"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
 

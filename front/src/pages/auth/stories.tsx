@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
-import { Check, ChevronLeft, ChevronRight, Eye, Images, Pause, Play, Plus, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Eye, Images, Pause, Play, Plus, Send, X } from "lucide-react";
 import { Axios } from "../../lib/api";
 import { IContext, IResponse, IUser } from "../../types";
 import { mediaUrl } from "../../lib/helpers/image";
@@ -74,6 +74,10 @@ export const Stories = ({ bar = false }: { bar?: boolean }) => {
   const [viewer, setViewer] = useState<ViewerPosition | null>(null);
   const [paused, setPaused] = useState(false);
   const [viewers, setViewers] = useState<Viewer[] | null>(null);
+  // Replying to someone else's story sends them a message
+  const [reply, setReply] = useState("");
+  const [replying, setReplying] = useState(false);
+  const [replyState, setReplyState] = useState<{ type: "sent" | "error"; text: string } | null>(null);
 
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
@@ -168,6 +172,9 @@ export const Stories = ({ bar = false }: { bar?: boolean }) => {
   useEffect(() => {
     if (!viewerOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      // Typing a reply must not skip or pause the story
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA") && e.key !== "Escape") return;
       if (e.key === "Escape") closeViewer();
       else if (e.key === "ArrowRight") nextStory();
       else if (e.key === "ArrowLeft") prevStory();
@@ -190,6 +197,8 @@ export const Stories = ({ bar = false }: { bar?: boolean }) => {
   useEffect(() => {
     setPaused(false);
     setViewers(null);
+    setReply("");
+    setReplyState(null);
     if (!currentStoryId || !currentStory || currentIsMine || currentStory.seen) return;
 
     setGroups((list) =>
@@ -212,6 +221,22 @@ export const Stories = ({ bar = false }: { bar?: boolean }) => {
     Axios.get<IResponse<Viewer[]>>(`/stories/${currentStory.id}/viewers`)
       .then((res) => setViewers(Array.isArray(res.data.payload) ? res.data.payload : []))
       .catch(() => setViewers([]));
+  };
+
+  const sendReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    const content = reply.trim();
+    if (!content || replying || !currentStory || !currentGroup) return;
+    setReplying(true);
+    setReplyState(null);
+    Axios.post<IResponse>("/messages", { receiverId: currentGroup.user.id, content, storyId: currentStory.id })
+      .then(() => {
+        setReply("");
+        setReplyState({ type: "sent", text: `Sent to ${fullName(currentGroup.user)}` });
+        setPaused(false);
+      })
+      .catch((err) => setReplyState({ type: "error", text: errorMessage(err, "Your reply could not be sent.") }))
+      .finally(() => setReplying(false));
   };
 
   const openPicker = () => fileInputRef.current?.click();
@@ -580,13 +605,49 @@ export const Stories = ({ bar = false }: { bar?: boolean }) => {
                     Seen by {currentStory.viewsCount ?? 0}
                   </button>
                 ) : (
-                  <span
-                    key={`seen-${currentStory.id}`}
-                    className="story-seen-in pointer-events-none inline-flex h-9 items-center gap-2 rounded-full border border-brand-400/40 bg-black/45 px-3.5 text-[13px] font-medium text-brand-700 backdrop-blur"
-                  >
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                    Seen
-                  </span>
+                  <div className="space-y-2.5">
+                    {replyState ? (
+                      <span
+                        role={replyState.type === "error" ? "alert" : "status"}
+                        className={`story-seen-in inline-flex h-9 items-center gap-2 rounded-full border bg-black/45 px-3.5 text-[13px] font-medium backdrop-blur ${
+                          replyState.type === "error" ? "border-danger/50 text-danger" : "border-brand-400/40 text-brand-700"
+                        }`}
+                      >
+                        {replyState.type === "sent" && <Send className="h-4 w-4" aria-hidden="true" />}
+                        {replyState.text}
+                      </span>
+                    ) : (
+                      <span
+                        key={`seen-${currentStory.id}`}
+                        className="story-seen-in pointer-events-none inline-flex h-9 items-center gap-2 rounded-full border border-brand-400/40 bg-black/45 px-3.5 text-[13px] font-medium text-brand-700 backdrop-blur"
+                      >
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                        Seen
+                      </span>
+                    )}
+                    <form onSubmit={sendReply} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={reply}
+                        onChange={(e) => setReply(e.target.value)}
+                        onFocus={() => setPaused(true)}
+                        onBlur={() => !reply.trim() && setPaused(false)}
+                        placeholder={`Reply to ${currentGroup.user.name ?? fullName(currentGroup.user)}…`}
+                        aria-label={`Reply to ${fullName(currentGroup.user)}`}
+                        maxLength={2000}
+                        autoComplete="off"
+                        className="h-11 min-w-0 flex-1 rounded-full border border-white/25 bg-black/35 px-4 text-sm text-white placeholder:text-white/60 backdrop-blur focus:border-white/60 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={replying || !reply.trim()}
+                        aria-label="Send reply"
+                        className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white text-black transition-opacity duration-150 disabled:cursor-default disabled:opacity-40"
+                      >
+                        <Send className="h-[18px] w-[18px]" aria-hidden="true" />
+                      </button>
+                    </form>
+                  </div>
                 )}
               </div>
 

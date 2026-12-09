@@ -269,7 +269,7 @@ suite('The site in a browser', () => {
         await page.type('#post-text', text)
         await (await page.$('input[type="file"]')).uploadFile(photoFile)
         // The preview shows once the photo is attached
-        await page.waitForSelector('button[aria-label="Remove photo"]')
+        await page.waitForSelector('button[aria-label^="Remove photo"]')
         await clickByText('Post')
         await until(t => [...document.querySelectorAll('article')].some(a => a.innerText.includes(t)), text)
         await page.waitForSelector('article img[alt^="Photo"]')
