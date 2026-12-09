@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useState } from "react";
 import { IResponse, IUser, Post } from "../../types";
 import { Axios } from "../../lib/api";
 import { Image } from "../../lib/helpers/image";
@@ -35,9 +35,10 @@ export const Search = () => {
     
     setLoading(true);
     const typeParam = searchType === 'all' ? '' : `?type=${searchType}`;
+    const encodedSearchText = encodeURIComponent(searchText);
     
     Axios
-      .get<IResponse<SearchResults>>(`/search-all/${searchText}${typeParam}`)
+      .get<IResponse<SearchResults>>(`/search-all/${encodedSearchText}${typeParam}`)
       .then((res) => {
         setResults(res.data.payload || { users: [], posts: [], hashtags: [] });
         setLoading(false);
@@ -62,6 +63,29 @@ export const Search = () => {
 
   const handlePostClick = (postId: number) => {
     navigate(`/profile/comment/${postId}`);
+  };
+
+  const handleFollow = (event: MouseEvent<HTMLButtonElement>, user: IUser) => {
+    event.stopPropagation();
+
+    if (user.isYouFollowing || user.requested) {
+      return;
+    }
+
+    Axios.post<IResponse>(`/account/follow/${user.id}`).then((res) => {
+      setResults((prev) => ({
+        ...prev,
+        users: prev.users.map((item) =>
+          item.id === user.id
+            ? {
+                ...item,
+                isYouFollowing: res.data.message === "following",
+                requested: res.data.message === "requested"
+              }
+            : item
+        )
+      }));
+    });
   };
 
   const totalResults = results.users.length + results.posts.length + results.hashtags.length;
@@ -185,6 +209,19 @@ export const Search = () => {
               <h2 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-gray-100 mb-3 text-center">
                 {user.name} {user.surname}
               </h2>
+              <button
+                onClick={(event) => handleFollow(event, user)}
+                disabled={user.isYouFollowing || user.requested}
+                className={`mb-4 px-5 py-2 rounded-full text-sm font-semibold transition-all duration-300 ${
+                  user.isYouFollowing
+                    ? "bg-gray-700 text-gray-300 cursor-default"
+                    : user.requested
+                      ? "bg-yellow-500/80 text-white cursor-default"
+                      : "bg-gradient-to-r from-blue-500 to-purple-500 text-white hover:scale-105 hover:shadow-lg hover:shadow-purple-500/40"
+                }`}
+              >
+                {user.isYouFollowing ? "Following" : user.requested ? "Requested" : "Follow"}
+              </button>
 
               {/* Badges */}
               <div className="flex gap-2 mb-4 flex-wrap justify-center">

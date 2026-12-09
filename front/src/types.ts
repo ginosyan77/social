@@ -9,13 +9,20 @@ export interface IUser {
     following?: IUser[];
     isYouFollowing?: boolean;
     isFollowingYou?: boolean;  
+    requested?: boolean;
 }
 
 export type IAccount = Omit<IUser, 'password' | 'login'> & {
     posts: IPost[]
     followers: IUser[]
     following: IUser[]
-    connection: {following: boolean}
+    connection: {
+        following: boolean
+        followsMe?: boolean
+        requested?: boolean
+        blockedMe?: boolean
+        didIBlock?: boolean
+    }
 } 
 
 export interface IPost {

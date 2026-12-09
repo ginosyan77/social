@@ -12,14 +12,33 @@ export const Account = () => {
   const [showMenu, setShowMenu] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportReason, setReportReason] = useState("");
+  const [followLoading, setFollowLoading] = useState(false);
   const { loading, data: account, error, refetch } = useHttp<IAccount>(
     "/account/" + id,
     { method: "GET" }
   );
 
-  const handleFollow = () => {
-    Axios.post("/account/follow/" + id).then(() => refetch());
+  const handleFollow = async () => {
+    if (followLoading || account?.connection.requested) {
+      return;
+    }
+
+    setFollowLoading(true);
+    try {
+      await Axios.post("/account/follow/" + id);
+      await refetch();
+    } finally {
+      setFollowLoading(false);
+    }
   };
+
+  const followLabel = account?.connection.following
+    ? "Following"
+    : account?.connection.requested
+      ? "Requested"
+      : followLoading
+        ? "Following..."
+        : "Follow";
 
   const handleBlock = () => {
     if (!confirm("Are you sure you want to block this user?")) return;
@@ -92,14 +111,17 @@ export const Account = () => {
                 </h1>
                 <button
                   onClick={handleFollow}
+                  disabled={followLoading || account.connection?.requested}
                   className={`px-6 py-2.5 rounded-full font-semibold shadow-lg transition-all duration-300 transform hover:-translate-y-1 hover:scale-105 
                     ${
                       account.connection?.following
                         ? "bg-gray-700 hover:bg-gray-600 text-gray-200"
+                        : account.connection?.requested
+                          ? "bg-yellow-500/80 text-white cursor-default"
                         : "bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white"
-                    }`}
+                    } ${followLoading ? "opacity-70 cursor-not-allowed" : ""}`}
                 >
-                  {account.connection?.following ? "You are Subscribed!" : "Follow"}
+                  {followLabel}
                 </button>
                 
                 {/* More Options Menu */}

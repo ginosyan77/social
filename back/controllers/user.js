@@ -14,6 +14,61 @@ import jwt from 'jsonwebtoken'
 
 //it's better to put into .env as a seperate variable
 const secret = '/22Zi1W7aQTWCbadcasz1FQ4Hq5lHF1d0rRII9mMs2o='
+const normalizeSearchText = value => String(value ?? '').trim().toLowerCase()
+const includesSearchText = (value, searchText) => normalizeSearchText(value).includes(searchText)
+
+const findMatchingUsers = (text, viewerId) => {
+    const searchText = normalizeSearchText(text)
+
+    return userModel
+        .findAll()
+        .filter(user => user.id != viewerId)
+        .filter(user =>
+            includesSearchText(user.name, searchText) ||
+            includesSearchText(user.surname, searchText) ||
+            includesSearchText(user.login, searchText)
+        )
+        .map(user => {
+            const isYouFollowing = followModel.findOne({ userId: viewerId, follows: user.id })
+            const isFollowingYou = followModel.findOne({ userId: user.id, follows: viewerId })
+            const requested = requestModel.findOne({ userId: viewerId, requests: user.id })
+
+            return {
+                ...user.omit('login', 'password'),
+                isYouFollowing: Boolean(isYouFollowing),
+                isFollowingYou: Boolean(isFollowingYou),
+                requested: Boolean(requested)
+            }
+        })
+        .slice(0, 20)
+}
+
+const findMatchingPosts = text => {
+    const searchText = normalizeSearchText(text)
+
+    return postModel
+        .findAll()
+        .filter(post => includesSearchText(post.title, searchText))
+        .slice(0, 20)
+}
+
+const findMatchingHashtags = text => {
+    const searchText = normalizeSearchText(text).replace(/^#/, '')
+    const hashtagSet = new Set()
+
+    postModel.findAll().forEach(post => {
+        const hashtags = post.title?.match(/#[\p{L}\p{N}_]+/gu) || []
+
+        hashtags.forEach(tag => {
+            if (includesSearchText(tag.replace(/^#/, ''), searchText)) {
+                hashtagSet.add(tag)
+            }
+        })
+    })
+
+    return Array.from(hashtagSet).slice(0, 10)
+}
+
 class UserController {
     async signupHandler(req, res) {
         try {
@@ -221,7 +276,7 @@ class UserController {
 
     searchUsers(req, res) {
         const { text } = req.params
-        let result = userModel.fullText(text).map(e => e.omit('login', 'password'))
+        let result = findMatchingUsers(text, req.user.id)
         res.send({ status: 'ok', payload: result })
     }
 
@@ -236,34 +291,15 @@ class UserController {
         }
 
         if (!type || type === 'all' || type === 'users') {
-            results.users = userModel.fullText(text).map(e => e.omit('login', 'password'))
+            results.users = findMatchingUsers(text, req.user.id)
         }
 
         if (!type || type === 'all' || type === 'posts') {
-            const postModel = require('../models/post.js').default
-            const allPosts = postModel.findAll()
-            results.posts = allPosts.filter(post => 
-                post.title && post.title.toLowerCase().includes(text.toLowerCase())
-            ).slice(0, 20) // Limit to 20 posts
+            results.posts = findMatchingPosts(text)
         }
 
         if (!type || type === 'all' || type === 'hashtags') {
-            const postModel = require('../models/post.js').default
-            const allPosts = postModel.findAll()
-            const hashtagSet = new Set()
-            
-            allPosts.forEach(post => {
-                if (post.title) {
-                    const hashtags = post.title.match(/#[\w]+/g) || []
-                    hashtags.forEach(tag => {
-                        if (tag.toLowerCase().includes(text.toLowerCase())) {
-                            hashtagSet.add(tag)
-                        }
-                    })
-                }
-            })
-            
-            results.hashtags = Array.from(hashtagSet).slice(0, 10) // Limit to 10 hashtags
+            results.hashtags = findMatchingHashtags(text)
         }
 
         res.send({ status: 'ok', payload: results })
