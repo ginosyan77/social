@@ -1,74 +1,108 @@
-import { Link, useNavigate } from "react-router-dom";
-import { Axios } from "../../lib/api";
-import { SubmitHandler, useForm } from "react-hook-form";
-import { AuthUser, IResponse} from "../../types";
-import axios from "axios";
 import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { SubmitHandler, useForm } from "react-hook-form";
+import axios from "axios";
+import { CircleAlert, GalleryVerticalEnd } from "lucide-react";
+import { Axios } from "../../lib/api";
+import { AuthUser } from "../../types";
 
 export const Login = () => {
-  const {register,handleSubmit,formState:{errors}} = useForm<AuthUser>()
-  const navigate = useNavigate()
-  const [err, setErr] = useState("")
-  const handleLogin:SubmitHandler<AuthUser> = (data) => {
-    
-     Axios.post("/login",data)
-       .then(() => {
-         navigate("/profile")
-       })
-       .catch((err) => {
-            if(axios.isAxiosError(err)) {
-             const resErr = err.response?.data as IResponse
-             setErr(resErr.message)  
-            }
-       })
-  }
- 
-   
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<AuthUser>();
+  const navigate = useNavigate();
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleLogin: SubmitHandler<AuthUser> = (data) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError("");
+    Axios.post("/login", { login: data.login.trim(), password: data.password })
+      .then(() => navigate("/profile/feed"))
+      .catch((err) => {
+        const message = axios.isAxiosError(err)
+          ? (err.response?.data as { message?: string } | undefined)?.message
+          : undefined;
+        setError(
+          message ||
+            (axios.isAxiosError(err) && !err.response
+              ? "Cannot reach the server. Check your connection and try again."
+              : "Could not log in. Try again."),
+        );
+        setSubmitting(false);
+      });
+  };
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 via-gray-800 to-black p-6">
-      <div className="w-full max-w-md bg-gray-900/80 backdrop-blur-xl shadow-2xl rounded-2xl p-8">
-        <h1 className="text-3xl font-bold text-center text-white mb-6 tracking-wide">
-          Welcome Back
-        </h1>
-          {err && <p className="text-red-400 my-2">{err}</p>}
-        <form onSubmit={handleSubmit(handleLogin)}className="space-y-5">
-          {/* Login */}
-          <div>
-            {errors.login && <p className="text-red-400 my-2">{errors.login.message}</p>}
-            <label className="block text-gray-300 text-sm mb-2">Login</label>
-            <input
-             {...register("login",{required:"please fill your login"})}
-              type="text"
-              placeholder="Enter your login"
-              className="w-full px-4 py-3 rounded-xl bg-gray-800 text-white placeholder-gray-500 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 transition"
-            />
-          </div>
+    <div className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-10">
+      <div className="w-full max-w-md">
+        <div className="mb-6 flex items-center justify-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
+            <GalleryVerticalEnd className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span className="text-lg font-semibold tracking-tight text-ink">Ginosyan's</span>
+        </div>
 
-          {/* Password */}
-          <div>
-            {errors.password && <p className="text-red-400 my-2">{errors.password.message}</p>}
-            <label className="block text-gray-300 text-sm mb-2">Password</label>
-            <input
-             {...register("password",{required:"please fill your password"})}
-              type="password"
-              placeholder="Enter your password"
-              className="w-full px-4 py-3 rounded-xl bg-gray-800 text-white placeholder-gray-500 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-pink-500 transition"
-            />
-          </div>
+        <div className="card p-6 sm:p-8">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Welcome back</h1>
+          <p className="mt-1 text-sm text-muted">Log in to see what your friends are sharing.</p>
 
-          {/* Submit */}
-          <button
-            type="submit"
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 text-white font-semibold text-lg shadow-lg hover:scale-[1.02] transition-transform"
-          >
-            Login
-          </button>
-        </form>
+          {error && (
+            <div className="alert alert-error mt-5" role="alert">
+              <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
 
-        <p className="text-gray-400 text-sm text-center mt-6">
-          Don’t have an account?{" "}
-          <Link to="/" className="text-blue-400 hover:underline">
-            Sign up here
+          <form onSubmit={handleSubmit(handleLogin)} className="mt-6 space-y-4" noValidate>
+            <div>
+              <label htmlFor="login" className="label">
+                Login
+              </label>
+              <input
+                id="login"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                autoFocus
+                placeholder="Your login"
+                aria-invalid={!!errors.login}
+                className={`input ${errors.login ? "input-error" : ""}`}
+                {...register("login", { required: "Enter your login" })}
+              />
+              {errors.login && <p className="field-error">{errors.login.message}</p>}
+            </div>
+
+            <div>
+              <label htmlFor="password" className="label">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Your password"
+                aria-invalid={!!errors.password}
+                className={`input ${errors.password ? "input-error" : ""}`}
+                {...register("password", { required: "Enter your password" })}
+              />
+              {errors.password && <p className="field-error">{errors.password.message}</p>}
+            </div>
+
+            <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={submitting}>
+              {submitting ? "Logging in…" : "Log in"}
+            </button>
+          </form>
+        </div>
+
+        <p className="mt-6 text-center text-sm text-muted">
+          Don't have an account?{" "}
+          <Link to="/" className="link">
+            Sign up
           </Link>
         </p>
       </div>

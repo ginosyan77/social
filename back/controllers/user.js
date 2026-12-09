@@ -1,168 +1,179 @@
-import { nanoid } from 'nanoid'
-import userModel from '../models/user.js'
-import sessionModel from '../models/session.js'
 import bcrypt from 'bcrypt'
-import postModel from '../models/post.js'
-import followModel from '../models/follow.js'
-import requestModel from '../models/request.js'
-import { loadUser } from '../lib/helpers.js'
-import likesModel from '../models/likes.js'
-import blockModel from '../models/block.js'
-import notificationModel from '../models/notification.js'
-import reportModel from '../models/report.js'
-import jwt from 'jsonwebtoken'
+import prisma from '../lib/prisma.js'
+import { startSession } from '../lib/middleware.js'
+import { publicUser, toId, extractHashtags, postInclude, shapePost, visiblePostsWhere, getBlockedIds } from '../lib/helpers.js'
 
-//it's better to put into .env as a seperate variable
-const secret = '/22Zi1W7aQTWCbadcasz1FQ4Hq5lHF1d0rRII9mMs2o='
-const normalizeSearchText = value => String(value ?? '').trim().toLowerCase()
-const includesSearchText = (value, searchText) => normalizeSearchText(value).includes(searchText)
+const text = value => (typeof value === 'string' ? value.trim() : '')
+const contains = value => ({ contains: value, mode: 'insensitive' })
 
-const findMatchingUsers = (text, viewerId) => {
-    const searchText = normalizeSearchText(text)
+/** Users matching the search text, with the viewer's relation to each of them. */
+const findMatchingUsers = async (searchText, viewer) => {
+    const query = text(searchText)
+    if (!query) return []
 
-    return userModel
-        .findAll()
-        .filter(user => user.id != viewerId)
-        .filter(user =>
-            includesSearchText(user.name, searchText) ||
-            includesSearchText(user.surname, searchText) ||
-            includesSearchText(user.login, searchText)
-        )
-        .map(user => {
-            const isYouFollowing = followModel.findOne({ userId: viewerId, follows: user.id })
-            const isFollowingYou = followModel.findOne({ userId: user.id, follows: viewerId })
-            const requested = requestModel.findOne({ userId: viewerId, requests: user.id })
+    const blockedIds = await getBlockedIds(viewer.id)
+    const users = await prisma.user.findMany({
+        where: {
+            id: { notIn: [viewer.id, ...blockedIds] },
+            OR: [{ name: contains(query) }, { surname: contains(query) }, { login: contains(query) }],
+        },
+        select: publicUser,
+        orderBy: { id: 'asc' },
+        take: 20,
+    })
+    if (!users.length) return []
 
-            return {
-                ...user.omit('login', 'password'),
-                isYouFollowing: Boolean(isYouFollowing),
-                isFollowingYou: Boolean(isFollowingYou),
-                requested: Boolean(requested)
-            }
-        })
-        .slice(0, 20)
+    const ids = users.map(user => user.id)
+    const [requests] = await Promise.all([
+        prisma.request.findMany({ where: { userId: viewer.id, requests: { in: ids } }, select: { requests: true } }),
+    ])
+    const followingIds = new Set(viewer.following.map(user => user.id))
+    const followerIds = new Set(viewer.followers.map(user => user.id))
+    const requestedIds = new Set(requests.map(request => request.requests))
+
+    return users.map(user => ({
+        ...user,
+        isYouFollowing: followingIds.has(user.id),
+        isFollowingYou: followerIds.has(user.id),
+        requested: requestedIds.has(user.id),
+    }))
 }
 
-const findMatchingPosts = text => {
-    const searchText = normalizeSearchText(text)
+const findMatchingPosts = async (searchText, viewer) => {
+    const query = text(searchText)
+    if (!query) return []
 
-    return postModel
-        .findAll()
-        .filter(post => includesSearchText(post.title, searchText))
-        .slice(0, 20)
+    const posts = await prisma.post.findMany({
+        where: { AND: [await visiblePostsWhere(viewer), { title: contains(query) }] },
+        include: postInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 20,
+    })
+    return posts.map(post => shapePost(post, viewer.id))
 }
 
-const findMatchingHashtags = text => {
-    const searchText = normalizeSearchText(text).replace(/^#/, '')
-    const hashtagSet = new Set()
+const findMatchingHashtags = async (searchText, viewer) => {
+    const query = text(searchText).replace(/^#/, '').toLowerCase()
+    if (!query) return []
 
-    postModel.findAll().forEach(post => {
-        const hashtags = post.title?.match(/#[\p{L}\p{N}_]+/gu) || []
-
-        hashtags.forEach(tag => {
-            if (includesSearchText(tag.replace(/^#/, ''), searchText)) {
-                hashtagSet.add(tag)
-            }
+    const posts = await prisma.post.findMany({
+        where: { AND: [await visiblePostsWhere(viewer), { title: contains('#') }] },
+        select: { title: true },
+    })
+    const counts = new Map()
+    posts.forEach(post => {
+        new Set(extractHashtags(post.title).map(tag => tag.toLowerCase())).forEach(tag => {
+            if (tag.slice(1).includes(query)) counts.set(tag, (counts.get(tag) || 0) + 1)
         })
     })
 
-    return Array.from(hashtagSet).slice(0, 10)
+    return [...counts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([tag]) => tag)
+}
+
+/** Profile of another user as the viewer is allowed to see it. */
+const buildAccount = async (target, viewer) => {
+    const [following, requested, blocks] = await Promise.all([
+        prisma.follow.findFirst({ where: { userId: viewer.id, follows: target.id } }),
+        prisma.request.findFirst({ where: { userId: viewer.id, requests: target.id } }),
+        prisma.block.findMany({
+            where: {
+                OR: [
+                    { user: viewer.id, blocked: target.id },
+                    { user: target.id, blocked: viewer.id },
+                ],
+            },
+        }),
+    ])
+    const didIBlock = blocks.some(block => block.user === viewer.id)
+    const blockedMe = blocks.some(block => block.user === target.id)
+
+    const connection = {
+        following: Boolean(following),
+        followsMe: viewer.followers.some(user => user.id === target.id),
+        requested: Boolean(requested),
+        blockedMe,
+        didIBlock,
+    }
+
+    const account = {
+        id: target.id,
+        name: target.name,
+        surname: target.surname,
+        isPrivate: target.isPrivate,
+        picture: target.picture,
+        cover: target.cover,
+        available: true,
+        connection,
+        followers: [],
+        following: [],
+        posts: [],
+    }
+
+    if (blockedMe || didIBlock) {
+        return { ...account, picture: blockedMe ? null : target.picture, cover: null, available: false }
+    }
+
+    if (!target.isPrivate || connection.following) {
+        const [followers, followings, posts] = await Promise.all([
+            prisma.follow.findMany({ where: { follows: target.id }, select: { follower: { select: publicUser } }, orderBy: { id: 'desc' } }),
+            prisma.follow.findMany({ where: { userId: target.id }, select: { target: { select: publicUser } }, orderBy: { id: 'desc' } }),
+            prisma.post.findMany({ where: { userId: target.id }, include: postInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+        ])
+        account.followers = followers.map(row => row.follower).filter(Boolean)
+        account.following = followings.map(row => row.target).filter(Boolean)
+        account.posts = posts.map(post => shapePost(post, viewer.id))
+    }
+
+    return account
 }
 
 class UserController {
     async signupHandler(req, res) {
-        try {
-            const { name, surname, login, password } = req.body
+        const name = text(req.body?.name)
+        const surname = text(req.body?.surname)
+        const login = text(req.body?.login)
+        const password = typeof req.body?.password === 'string' ? req.body.password : ''
 
-
-            let error = ""
-            const user = userModel.findWhere({ login })
-            if (!name.trim() || !surname.trim() || !login.trim() || !password.trim()) {
-                error = "Please fill all the fields"
-            } else if (password.length < 6) {
-                error = 'Please choose longer password'
-            } else if (user.length) {
-                error = 'Login is busy'
-            }
-            if (error) {
-                return res.status(400).send({ status: 'error', message: error })
-
-            } else {
-                req.body.password = await bcrypt.hash(req.body.password, 10)
-                const result = userModel.insert(req.body)
-                if (result.changes) {
-                    // Get the newly created user
-                    const newUser = userModel.findOne({ login })
-                    if (newUser) {
-                        // Create JWT token (same as in loginHandler)
-                        const token = jwt.sign(
-                            {
-                                id: newUser.id,
-                                name: newUser.name,
-                                surname: newUser.surname,
-                                isPrivate: newUser.isPrivate,
-                                cover: newUser.cover,
-                                picture: newUser.picture
-                            },
-                            secret,
-                            { expiresIn: '1h' }
-                        );
-
-                        // Set cookie (same as in loginHandler)
-                        res.cookie('token', token, { maxAge: 900000, httpOnly: false, secure: true });
-                        return res.send({ status: 'ok' })
-                    }
-                    return res.send({ status: 'ok' })
-                }
-            }
+        let error = ''
+        if (!name || !surname || !login || !password.trim()) {
+            error = 'Please fill all the fields'
+        } else if (password.length < 6) {
+            error = 'Please choose longer password'
+        } else if (await prisma.user.findFirst({ where: { login } })) {
+            error = 'Login is busy'
         }
-        catch (err) {
-            res.status(500).send({ status: 'error', message: "internal server error: ", internal: err.message })
+        if (error) {
+            return res.status(400).send({ status: 'error', message: error })
         }
+
+        const user = await prisma.user.create({
+            data: { name, surname, login, password: await bcrypt.hash(password, 10) },
+        })
+        startSession(res, user)
+        return res.send({ status: 'ok' })
     }
 
     async loginHandler(req, res) {
-        try {
-            let { login, password } = req.body
-            let found = null
-            let error = ''
-            if (!login.trim() || !password.trim()) {
-                error = 'please fill all the fields'
-            } else {
-                found = userModel.findOne({ login })
-                if (!found) {
-                    error = 'Wrong user credentials: login'
-                } else {
-                    let result = await bcrypt.compare(password, found.password)
-                    if (!result) {
-                        error = 'Wrong user credentials: password'
-                    }
-                }
-            }
-            if (error) {
-                res.status(404).send({ status: 'error', message: error })
-            } else if (found) {
-                const token = jwt.sign(
-                    {
-                        id: found.id,
-                        name: found.name,
-                        surname: found.surname,
-                        isPrivate: found.isPrivate,
-                        cover: found.cover,
-                        picture: found.picture
-                    },
-                    secret,
-                    { expiresIn: '1h' }
-                );
+        const login = text(req.body?.login)
+        const password = typeof req.body?.password === 'string' ? req.body.password : ''
 
-                res.cookie('token', token, { maxAge: 900000, httpOnly: false, secure: true });
-                res.send({ status: 'ok' })
-            }
-
-            //RESPONSE
-        } catch (err) {
-            res.send({ status: 'error', message: 'internal server error', internal: err.message })
+        if (!login || !password.trim()) {
+            return res.status(404).send({ status: 'error', message: 'please fill all the fields' })
         }
+
+        const found = await prisma.user.findFirst({ where: { login } })
+        if (!found) {
+            return res.status(404).send({ status: 'error', message: 'Wrong user credentials: login' })
+        }
+        if (!(await bcrypt.compare(password, found.password || ''))) {
+            return res.status(404).send({ status: 'error', message: 'Wrong user credentials: password' })
+        }
+
+        startSession(res, found)
+        return res.send({ status: 'ok' })
     }
 
     async authHandler(req, res) {
@@ -175,447 +186,257 @@ class UserController {
     }
 
     async passwordUpdate(req, res) {
-        try {
-            const { oldPassword, newPassword } = req.body || {};
+        const { oldPassword, newPassword } = req.body || {}
 
-            if (!oldPassword || !newPassword) {
-                return res.status(400).json({ status: 'error', message: 'Missing fields: oldPassword and newPassword are required.' });
-            }
-            if (typeof newPassword !== 'string' || newPassword.length < 8) {
-                return res.status(400).json({ status: 'error', message: 'Password must be at least 8 characters.' });
-            }
-
-            const userId = req.user?.id;
-            if (!userId) {
-                return res.status(401).json({ status: 'error', message: 'Unauthorized.' });
-            }
-
-            const user = userModel.findOne({ id: userId });
-            if (!user) {
-                return res.status(404).json({ status: 'error', message: 'User not found.' });
-            }
-
-            const matches = await bcrypt.compare(oldPassword, user.password);
-            if (!matches) {
-                return res.status(401).json({ status: 'error', message: 'Old password is incorrect.' });
-            }
-
-            const sameAsOld = await bcrypt.compare(newPassword, user.password);
-            if (sameAsOld) {
-                return res.status(400).json({ status: 'error', message: 'New password must be different from the old password.' });
-            }
-
-            const hash = await bcrypt.hash(newPassword, 12);
-            userModel.update({ id: userId }, { password: hash });
-
-            return res.status(200).json({ status: 'success', message: 'Password updated successfully.' });
-        } catch (err) {
-            return res.status(500).json({ status: 'error', message: 'Internal server error.' });
+        if (!oldPassword || !newPassword) {
+            return res.status(400).json({ status: 'error', message: 'Missing fields: oldPassword and newPassword are required.' })
+        }
+        if (typeof newPassword !== 'string' || newPassword.length < 8) {
+            return res.status(400).json({ status: 'error', message: 'Password must be at least 8 characters.' })
         }
 
+        const user = await prisma.user.findUnique({ where: { id: req.user.id } })
+        if (!(await bcrypt.compare(String(oldPassword), user.password || ''))) {
+            return res.status(401).json({ status: 'error', message: 'Old password is incorrect.' })
+        }
+        if (await bcrypt.compare(newPassword, user.password || '')) {
+            return res.status(400).json({ status: 'error', message: 'New password must be different from the old password.' })
+        }
+
+        await prisma.user.update({ where: { id: user.id }, data: { password: await bcrypt.hash(newPassword, 12) } })
+        return res.status(200).json({ status: 'success', message: 'Password updated successfully.' })
     }
 
     async loginUpdate(req, res) {
-        try {
-            const { newLogin, password } = req.body || {};
+        const newLogin = text(req.body?.newLogin)
+        const password = req.body?.password
 
-            if (!newLogin || !password) {
-                return res.status(400).json({ status: 'error', message: 'Missing fields: newLogin and password are required.' });
-            }
-
-            const userId = req.user?.id;
-            if (!userId) {
-                return res.status(401).json({ status: 'error', message: 'Unauthorized.' });
-            }
-
-            const user = userModel.findOne({ id: userId });
-            if (!user) {
-                return res.status(404).json({ status: 'error', message: 'User not found.' });
-            }
-
-            const matches = await bcrypt.compare(password, user.password);
-            if (!matches) {
-                return res.status(401).json({ status: 'error', message: 'Password is incorrect.' });
-            }
-
-            const exists = await userModel.findOne({ login: newLogin });
-            if (exists) {
-                return res.status(409).json({ status: 'error', message: 'Login is already taken.' });
-            }
-
-            userModel.update({ id: userId }, { login: newLogin });
-
-            return res.status(200).json({ status: 'success', message: 'Login updated successfully.' });
-        } catch (err) {
-            return res.status(500).json({ status: 'error', message: 'Internal server error.' });
+        if (!newLogin || !password) {
+            return res.status(400).json({ status: 'error', message: 'Missing fields: newLogin and password are required.' })
         }
+
+        const user = await prisma.user.findUnique({ where: { id: req.user.id } })
+        if (!(await bcrypt.compare(String(password), user.password || ''))) {
+            return res.status(401).json({ status: 'error', message: 'Password is incorrect.' })
+        }
+        if (await prisma.user.findFirst({ where: { login: newLogin } })) {
+            return res.status(409).json({ status: 'error', message: 'Login is already taken.' })
+        }
+
+        await prisma.user.update({ where: { id: user.id }, data: { login: newLogin } })
+        return res.status(200).json({ status: 'success', message: 'Login updated successfully.' })
     }
-    async profilePictureHandler(req, res) {
-        const { filename } = req.file
-        if (!filename) {
-            return res.status(400).json({ status: 'error', message: 'bad request' })
-        }
-        let source = '/images/' + filename
-        const user = req.user.id
-        userModel.update({ id: user }, { picture: source })
 
+    async profilePictureHandler(req, res) {
+        if (!req.file) {
+            return res.status(400).json({ status: 'error', message: 'Please choose a picture.' })
+        }
+        const source = '/images/' + req.file.filename
+        await prisma.user.update({ where: { id: req.user.id }, data: { picture: source } })
         res.send({ status: 'ok', message: 'picture uploaded successfully', payload: source })
     }
 
     async coverPictureHandler(req, res) {
-        const { filename } = req.file
-        if (!filename) {
-            return res.status(400).json({ status: 'error', message: 'bad request' })
+        if (!req.file) {
+            return res.status(400).json({ status: 'error', message: 'Please choose a picture.' })
         }
-        let source = '/images/' + filename
-        const user = req.user.id
-        userModel.update({ id: user }, { cover: source })
-
+        const source = '/images/' + req.file.filename
+        await prisma.user.update({ where: { id: req.user.id }, data: { cover: source } })
         res.send({ status: 'ok', message: 'cover uploaded successfully', payload: source })
     }
 
-    searchUsers(req, res) {
-        const { text } = req.params
-        let result = findMatchingUsers(text, req.user.id)
-        res.send({ status: 'ok', payload: result })
+    async searchUsers(req, res) {
+        res.send({ status: 'ok', payload: await findMatchingUsers(req.params.text, req.user) })
     }
 
-    searchAll(req, res) {
-        const { text } = req.params
+    async searchAll(req, res) {
         const { type } = req.query // 'users', 'posts', 'hashtags', or 'all'
-        
-        const results = {
-            users: [],
-            posts: [],
-            hashtags: []
-        }
+        const wants = kind => !type || type === 'all' || type === kind
 
-        if (!type || type === 'all' || type === 'users') {
-            results.users = findMatchingUsers(text, req.user.id)
-        }
+        const [users, posts, hashtags] = await Promise.all([
+            wants('users') ? findMatchingUsers(req.params.text, req.user) : [],
+            wants('posts') ? findMatchingPosts(req.params.text, req.user) : [],
+            wants('hashtags') ? findMatchingHashtags(req.params.text, req.user) : [],
+        ])
 
-        if (!type || type === 'all' || type === 'posts') {
-            results.posts = findMatchingPosts(text)
-        }
-
-        if (!type || type === 'all' || type === 'hashtags') {
-            results.hashtags = findMatchingHashtags(text)
-        }
-
-        res.send({ status: 'ok', payload: results })
+        res.send({ status: 'ok', payload: { users, posts, hashtags } })
     }
 
-
-    getAccount(req, res) {
-        const { id } = req.params
-        let result = userModel.findOne({ id })
-        const user = req.user.id
-
-        if (user == id) {
+    async getAccount(req, res) {
+        const id = toId(req.params.id)
+        if (id === req.user.id) {
             return res.send({ status: 'error', message: 'you cannot observe your own account' })
         }
-        if (result) {
-            const amIFollowing = followModel.findOne({ userId: user, follows: id })
-            const followsMe = followModel.findOne({ userId: id, follows: user })
-            const requested = requestModel.findOne({ userId: user, requests: id })
 
-            //block
-            const amIBlocked = blockModel.findOne({ user: req.user.id, blocked: result.id })
-            const heBlockedMe = blockModel.findOne({ user: result.id, blocked: req.user.id })
-
-
-            result = result.omit('login', 'password')
-            result.available = true
-            result.connection = {
-                following: Boolean(amIFollowing),
-                followsMe: Boolean(followsMe),
-                requested: Boolean(requested),
-                blockedMe: Boolean(heBlockedMe),
-                didIBlock: Boolean(amIBlocked)
-            }
-            const blockedContent = {
-                id: result.id,
-                name: result.name,
-                surname: result.surname,
-                picture: null,
-                connection: result.connection,
-                followers: [],
-                followings: [],
-                cover: null,
-                posts: [],
-                available: false
-            }
-            if (heBlockedMe) {
-                return res.send({ status: 'ok', payload: blockedContent })
-            }
-            if (!result.isPrivate || result.connection.following) {
-
-                result.followers = followModel
-                    .findWhere({ follows: result.id })
-                    .map(e => e.userId)
-                    .map(e => userModel.findOne({ id: e }).omit('login', 'password'))
-                result.following = followModel
-                    .findWhere({ userId: result.id })
-                    .map(e => e.follows)
-                    .map(e => userModel.findOne({ id: e }).omit('login', 'password'))
-
-
-                result.posts = postModel.findWhere({ userId: id }).map(e => {
-                    e.isLiked = Boolean(likesModel.findOne({ userId: req.user.id, postId: e.id }))
-                    let title = e.title
-
-                    const hashtags = title.match(/#[\w]+/g) || [];
-                    e.hashtags = hashtags
-
-                    // Remove hashtag words from the original string
-                    // const cleanString = title.replace(/#[\w]+/g, '').trim();
-
-                    return e
-                })
-
-
-                if (amIBlocked) {
-                    result = blockedContent
-                }
-            }
+        const target = id && (await prisma.user.findUnique({ where: { id } }))
+        if (!target) {
+            return res.send({ status: 'ok', payload: null })
         }
-        if (!result) {
-            result = null
-        }
-        return res.send({ status: 'ok', payload: result })
-    }
-    changeStatus(req, res) {
-        const user = req.user.id
-        const status = userModel.findOne({ id: user }).isPrivate
-        userModel.update({ id: user }, { isPrivate: 1 - status })
-        return res.send({ status: 'ok', payload: 1 - status })
 
+        return res.send({ status: 'ok', payload: await buildAccount(target, req.user) })
     }
-    follow(req, res) {
-        const { id } = req.params
-        const user = req.user.id
-        if (user == id) {
+
+    async changeStatus(req, res) {
+        const next = req.user.isPrivate ? 0 : 1
+        await prisma.user.update({ where: { id: req.user.id }, data: { isPrivate: next } })
+        return res.send({ status: 'ok', payload: next })
+    }
+
+    async follow(req, res) {
+        const id = toId(req.params.id)
+        const me = req.user.id
+        if (id === me) {
             return res.status(400).send({ status: 'error', message: 'you can not follow yourself' })
         }
-        let found = followModel.findOne({ userId: user, follows: id })
-        if (found) {
-            followModel.delete({ userId: user, follows: id })
-            return res.send({ message: 'unfollowed' })
+
+        const them = id && (await prisma.user.findUnique({ where: { id } }))
+        if (!them) {
+            return res.status(404).send({ status: 'error', message: 'no such user' })
         }
 
-        const them = userModel.findOne({ id })
-        const already = requestModel.findOne({ userId: user, requests: id })
+        const existing = await prisma.follow.findFirst({ where: { userId: me, follows: id } })
+        if (existing) {
+            await prisma.follow.deleteMany({ where: { userId: me, follows: id } })
+            await prisma.notification.deleteMany({ where: { userId: id, fromUserId: me, type: 'follow' } })
+            return res.send({ status: 'ok', message: 'unfollowed' })
+        }
+
+        const blocked = await prisma.block.findFirst({
+            where: { OR: [{ user: me, blocked: id }, { user: id, blocked: me }] },
+        })
+        if (blocked) {
+            return res.status(403).send({ status: 'error', message: 'you can not follow this account' })
+        }
 
         if (them.isPrivate) {
-            if (!already) {
-                requestModel.insert({ userId: user, requests: id })
-                return res.send({ message: 'requested' })
-            } else {
-                requestModel.delete({ userId: user, requests: id })
-                return res.send({ message: 'cancelled' })
+            const already = await prisma.request.findFirst({ where: { userId: me, requests: id } })
+            if (already) {
+                await prisma.request.deleteMany({ where: { userId: me, requests: id } })
+                return res.send({ status: 'ok', message: 'cancelled' })
             }
+            await prisma.request.create({ data: { userId: me, requests: id } })
+            return res.send({ status: 'ok', message: 'requested' })
         }
 
-        followModel.insert({ userId: user, follows: id })
-        
-        // Create notification
-        notificationModel.insert({
-            userId: id,
-            fromUserId: user,
-            type: 'follow',
-            postId: null,
-            read: 0
-        })
-        
-        return res.send({ message: 'following' })
-
-
-    }
-    unfollow(req, res) {
-        const { id } = req.params
-        const user = req.user.id
-        if (user == id) {
-            return res.status(400).send({ status: 'error', message: 'you ca not unfollow yourself' })
-        }
-        let found = followModel.findOne({ userId: user, follows: id })
-        if (!found) {
-            return res.status(400).send({ status: 'error', message: 'you are not following this account' })
-        }
-
-        followModel.delete({ userId: user, follows: id })
-        return res.send({ status: 'unfollowed' })
-
+        await prisma.follow.create({ data: { userId: me, follows: id } })
+        await prisma.notification.create({ data: { userId: id, fromUserId: me, type: 'follow' } })
+        return res.send({ status: 'ok', message: 'following' })
     }
 
-    cancelRequest(req, res) {
-        const { id } = req.params
+    async accept(req, res) {
+        const id = toId(req.params.id)
         const me = req.user.id
 
-        const found = requestModel.findOne({ userId: me, requests: id })
-        if (!found) {
-            return res.send({ status: 'error', message: 'no such request' })
-        } else {
-            requestModel.delete({ userId: me, requests: id })
-            return res.send({ status: 'ok', message: 'cancelled' })
-        }
-    }
-
-    accept(req, res) {
-        const { id } = req.params
-        const user = req.user.id
-
-        const found = requestModel.findOne({ id })
+        const found = id && (await prisma.request.findUnique({ where: { id } }))
         if (!found) {
             return res.send({ status: 'error', message: 'no such request' })
         }
-
-        if (found.requests != user) {
+        if (found.requests !== me) {
             return res.send({ status: 'error', message: 'you do not have a right to accept this request' })
         }
 
-        followModel.insert({ userId: found.userId, follows: user })
-        requestModel.delete({ id })
+        const already = await prisma.follow.findFirst({ where: { userId: found.userId, follows: me } })
+        if (!already) {
+            await prisma.follow.create({ data: { userId: found.userId, follows: me } })
+            await prisma.notification.create({ data: { userId: me, fromUserId: found.userId, type: 'follow' } })
+        }
+        await prisma.request.delete({ where: { id } })
         return res.send({ status: 'ok', message: 'accepted' })
     }
 
-    decline(req, res) {
-        const { id } = req.params
-        const user = req.user.id
+    async decline(req, res) {
+        const id = toId(req.params.id)
 
-        const found = requestModel.findOne({ id })
+        const found = id && (await prisma.request.findUnique({ where: { id } }))
         if (!found) {
             return res.send({ status: 'error', message: 'no such request' })
         }
-
-        if (found.requests != user) {
+        if (found.requests !== req.user.id) {
             return res.send({ status: 'error', message: 'you do not have a right to decline this request' })
         }
 
-        requestModel.delete({ id })
+        await prisma.request.delete({ where: { id } })
         return res.send({ status: 'ok', message: 'declined' })
     }
 
-    getRequests(req, res) {
-        const id = req.user.id
-        const all = requestModel
-            .findWhere({ requests: id })
-            .map(request => {
-                return {
-                    id: request.id,
-                    user: userModel.findOne({ id: request.userId }).omit('login', 'password')
-                }
-            })
+    async getRequests(req, res) {
+        const requests = await prisma.request.findMany({
+            where: { requests: req.user.id },
+            include: { requester: { select: publicUser } },
+            orderBy: { id: 'desc' },
+        })
+        const payload = requests
+            .filter(request => request.requester)
+            .map(request => ({ id: request.id, user: request.requester }))
 
-        return res.send({ status: 'ok', payload: all })
-    }
-    getFollowers(req, res) {
-        const { id } = req.user
-        const followers = followModel
-            .findWhere({ follows: id })
-            .map(loadUser)
-        return res.send({ status: 'ok', payload: followers })
+        return res.send({ status: 'ok', payload })
     }
 
-    getFollowings(req, res) {
-        const { id } = req.user
-        const followers = followModel
-            .findWhere({ userId: id })
-            .map(x => loadUser(x, 'follows'))
-
-        return res.send({ status: 'ok', payload: followers })
+    async getFollowers(req, res) {
+        return res.send({ status: 'ok', payload: req.user.followers })
     }
 
-    block(req, res) {
+    async getFollowings(req, res) {
+        return res.send({ status: 'ok', payload: req.user.following })
+    }
+
+    async block(req, res) {
         const me = req.user.id
-        const { id } = req.params
-
-        let payload = { user: me, blocked: id }
-        const found = blockModel.findOne(payload)
-        const him = userModel.findOne({ id })
-        if (found) {
-            blockModel.delete(payload)
-
-            let result = him
-            const amIFollowing = followModel.findOne({ userId: me, follows: id })
-            const followsMe = followModel.findOne({ userId: id, follows: me })
-            const requested = requestModel.findOne({ userId: me, requests: id })
-
-            //block
-            const amIBlocked = blockModel.findOne({ user: req.user.id, blocked: result.id })
-            const heBlockedMe = blockModel.findOne({ user: result.id, blocked: req.user.id })
-
-            if (heBlockedMe) {
-                return res.send({ status: 'error', message: 'you are blocked' })
-            }
-
-            result.available = true
-            result.connection = {
-                following: Boolean(amIFollowing),
-                followsMe: Boolean(followsMe),
-                requested: Boolean(requested),
-                amIBlocked: Boolean(heBlockedMe),
-                didIBlock: Boolean(amIBlocked)
-            }
-
-            if (!result.isPrivate || result.connection.following) {
-
-                result.followers = followModel
-                    .findWhere({ follows: result.id })
-                    .map(e => e.userId)
-                    .map(e => userModel.findOne({ id: e }).omit('login', 'password'))
-
-                result.following = followModel
-                    .findWhere({ userId: result.id })
-                    .map(e => e.follows)
-                    .map(e => userModel.findOne({ id: e }).omit('login', 'password'))
-
-
-                result.posts = postModel.findWhere({ userId: id }).map(e => {
-                    e.isLiked = Boolean(likesModel.findOne({ userId: req.user.id, postId: e.id }))
-                    return e
-                })
-
-
-            }
-
-            return res.send({ status: 'ok', message: 'unblocked', payload: result?.omit('login', 'password') })
-        } else {
-            blockModel.insert({ user: me, blocked: id })
-            return res.send({ status: 'ok', message: 'blocked' })
+        const id = toId(req.params.id)
+        if (id === me) {
+            return res.status(400).send({ status: 'error', message: 'you cannot block yourself' })
         }
 
+        const them = id && (await prisma.user.findUnique({ where: { id } }))
+        if (!them) {
+            return res.status(404).send({ status: 'error', message: 'no such user' })
+        }
+
+        const found = await prisma.block.findFirst({ where: { user: me, blocked: id } })
+        if (found) {
+            await prisma.block.deleteMany({ where: { user: me, blocked: id } })
+            return res.send({ status: 'ok', message: 'unblocked', payload: await buildAccount(them, req.user) })
+        }
+
+        // Blocking also cuts every existing connection between the two accounts.
+        await prisma.$transaction([
+            prisma.block.create({ data: { user: me, blocked: id } }),
+            prisma.follow.deleteMany({ where: { OR: [{ userId: me, follows: id }, { userId: id, follows: me }] } }),
+            prisma.request.deleteMany({ where: { OR: [{ userId: me, requests: id }, { userId: id, requests: me }] } }),
+        ])
+        return res.send({ status: 'ok', message: 'blocked' })
     }
 
-    report(req, res) {
+    async report(req, res) {
         const me = req.user.id
-        const { id } = req.params
-        const { reason } = req.body
-
-        if (me == id) {
+        const id = toId(req.params.id)
+        if (id === me) {
             return res.status(400).send({ status: 'error', message: 'you cannot report yourself' })
         }
 
-        const existingReport = reportModel.findOne({ reporterId: me, reportedUserId: id })
-        if (existingReport) {
+        const them = id && (await prisma.user.findUnique({ where: { id } }))
+        if (!them) {
+            return res.status(404).send({ status: 'error', message: 'no such user' })
+        }
+
+        const existing = await prisma.report.findFirst({ where: { reporterId: me, reportedUserId: id } })
+        if (existing) {
             return res.send({ status: 'error', message: 'you have already reported this user' })
         }
 
-        reportModel.insert({
-            reporterId: me,
-            reportedUserId: id,
-            reason: reason || 'No reason provided'
+        await prisma.report.create({
+            data: { reporterId: me, reportedUserId: id, reason: text(req.body?.reason) || 'No reason provided' },
         })
-
         return res.send({ status: 'ok', message: 'user reported' })
     }
 
-    getBlocked(req, res) {
-        const userId = req.user.id
-        const blockedUsers = blockModel.findWhere({ user: userId })
-        const blockedIds = blockedUsers.map(b => b.blocked)
-        const users = blockedIds.map(id => userModel.findOne({ id })?.omit('login', 'password'))
-        
-        return res.send({ status: 'ok', payload: users.filter(u => u) })
+    async getBlocked(req, res) {
+        const blocks = await prisma.block.findMany({
+            where: { user: req.user.id },
+            include: { target: { select: publicUser } },
+            orderBy: { id: 'desc' },
+        })
+        return res.send({ status: 'ok', payload: blocks.map(block => block.target).filter(Boolean) })
     }
 }
 

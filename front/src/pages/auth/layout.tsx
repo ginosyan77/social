@@ -1,11 +1,48 @@
 import { useEffect, useState } from "react";
-import { Outlet, NavLink, useNavigate } from "react-router-dom";
+import { Outlet, NavLink, Link, useLocation, useNavigate } from "react-router-dom";
 import { IRequest, IResponse, IUser } from "../../types";
 import { Axios } from "../../lib/api";
-import { User, FileText, Users, UserPlus, Bell, Search, Settings, Home, TrendingUp, Activity, Camera, MessageSquare, Menu, X } from "lucide-react";
+import { Avatar } from "../../components/ui";
+import {
+  Activity,
+  Bell,
+  CircleUserRound,
+  Flame,
+  GalleryVerticalEnd,
+  Home,
+  Images,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Search,
+  Settings,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+
+interface NavItem {
+  to: string;
+  icon: LucideIcon;
+  label: string;
+  end?: boolean;
+  badge?: number;
+}
+
+const Brand = () => (
+  <Link to="/profile/feed" className="flex items-center gap-2.5">
+    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
+      <GalleryVerticalEnd className="h-5 w-5" aria-hidden="true" />
+    </span>
+    <span className="text-lg font-semibold tracking-tight text-ink">Ginosyan's</span>
+  </Link>
+);
 
 export const Layout = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [user, setUser] = useState<IUser | null>(null);
   const [requestCount, setRequestCount] = useState<number>(0);
   const [notificationCount, setNotificationCount] = useState<number>(0);
@@ -21,133 +58,148 @@ export const Layout = () => {
       });
   }, []);
 
+  // Refresh the sidebar counters whenever the user moves to another page
   useEffect(() => {
-    if (user) {
-      Axios.get<IResponse>("/requests")
-        .then((res) => {
-          setRequestCount((res.data.payload as IRequest[])?.length || 0);
-        })
-        .catch(() => setRequestCount(0));
-      
-      Axios.get<IResponse<number>>("/notifications/unread-count")
-        .then((res) => {
-          setNotificationCount(res.data.payload || 0);
-        })
-        .catch(() => setNotificationCount(0));
-    }
-  }, [user]);
+    if (!user) return;
+    Axios.get<IResponse>("/requests")
+      .then((res) => setRequestCount((res.data.payload as IRequest[])?.length || 0))
+      .catch(() => setRequestCount(0));
 
-  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-300 ${
-      isActive
-        ? "bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg shadow-blue-500/50"
-        : "text-gray-300 hover:text-white hover:bg-gray-800/80"
-    }`;
+    Axios.get<IResponse<number>>("/notifications/unread-count")
+      .then((res) => setNotificationCount(res.data.payload || 0))
+      .catch(() => setNotificationCount(0));
+  }, [user?.id, location.pathname]);
 
-  const navItems = [
-    { to: "/profile/feed", icon: Home, label: "Feed" },
-    { to: "", icon: User, label: "Profile", end: true },
-    { to: "/profile/posts", icon: FileText, label: "Posts" },
-    { to: "/profile/followers", icon: Users, label: "Followers" },
-    { to: "/profile/followings", icon: UserPlus, label: "Followings" },
-    { to: "/profile/notifications", icon: Bell, label: "Notifications", badge: notificationCount },
-    { to: "/profile/requests", icon: UserPlus, label: "Requests", badge: requestCount },
-    { to: "/profile/search", icon: Search, label: "Search", end: true },
-    { to: "/profile/trending", icon: TrendingUp, label: "Trending" },
-    { to: "/profile/activity", icon: Activity, label: "Activity" },
-    { to: "/profile/stories", icon: Camera, label: "Stories" },
-    { to: "/profile/messages", icon: MessageSquare, label: "Messages" },
-    { to: "/profile/settings", icon: Settings, label: "Settings" },
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
+  const handleLogout = () => {
+    Axios.post("/logout")
+      .catch(() => undefined)
+      .finally(() => navigate("/login"));
+  };
+
+  const groups: { title: string; items: NavItem[] }[] = [
+    {
+      title: "Discover",
+      items: [
+        { to: "/profile/feed", icon: Home, label: "Feed" },
+        { to: "/profile/trending", icon: Flame, label: "Trending" },
+        { to: "/profile/search", icon: Search, label: "Search" },
+        { to: "/profile/stories", icon: Images, label: "Stories" },
+      ],
+    },
+    {
+      title: "Social",
+      items: [
+        { to: "/profile/messages", icon: MessageCircle, label: "Messages" },
+        { to: "/profile/notifications", icon: Bell, label: "Notifications", badge: notificationCount },
+        { to: "/profile/activity", icon: Activity, label: "Activity" },
+        { to: "/profile/requests", icon: UserPlus, label: "Requests", badge: requestCount },
+      ],
+    },
+    {
+      title: "You",
+      items: [
+        { to: "/profile", icon: CircleUserRound, label: "Profile", end: true },
+        { to: "/profile/posts", icon: GalleryVerticalEnd, label: "Posts" },
+        { to: "/profile/followers", icon: Users, label: "Followers" },
+        { to: "/profile/followings", icon: UserCheck, label: "Following" },
+        { to: "/profile/settings", icon: Settings, label: "Settings" },
+      ],
+    },
   ];
 
-  return (
-    user && (
-      <div className="min-h-screen bg-gray-900 flex">
-        {/* Desktop Sidebar Navigation - Instagram-like */}
-        <aside className="hidden lg:flex flex-col w-64 bg-gray-900 border-r border-gray-800/50 fixed left-0 top-0 h-screen z-40">
-          {/* Logo */}
-          <div className="p-6 border-b border-gray-800/50">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/50">
-                <User className="w-6 h-6 text-white" />
-              </div>
-              <h1 className="text-xl font-extrabold tracking-wide bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-                Ginosyan's
-              </h1>
-            </div>
-          </div>
+  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `group flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150 ${
+      isActive ? "bg-brand-50 text-brand-700" : "text-body hover:bg-subtle hover:text-ink"
+    }`;
 
-          {/* Navigation Links */}
-          <nav className="flex-1 overflow-y-auto p-4 space-y-2">
-            {navItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={navLinkClass}
-              >
-                <item.icon className="w-5 h-5" />
-                <span>{item.label}</span>
-                {item.badge && item.badge > 0 && (
-                  <span className="ml-auto bg-gradient-to-r from-red-500 to-pink-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                    {item.badge > 9 ? '9+' : item.badge}
-                  </span>
+  const navigation = (
+    <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4" aria-label="Main">
+      {groups.map((group) => (
+        <div key={group.title}>
+          <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-faint uppercase">{group.title}</p>
+          <div className="space-y-0.5">
+            {group.items.map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.end} className={navLinkClass}>
+                <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                <span className="truncate">{item.label}</span>
+                {!!item.badge && item.badge > 0 && (
+                  <span className="badge ml-auto">{item.badge > 99 ? "99+" : item.badge}</span>
                 )}
               </NavLink>
             ))}
-          </nav>
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+
+  const accountCard = user && (
+    <div className="border-t border-line p-3">
+      <div className="flex items-center gap-3 rounded-xl p-2">
+        <Link to="/profile" className="flex min-w-0 flex-1 items-center gap-3">
+          <Avatar src={user.picture} name={`${user.name} ${user.surname}`} size="md" />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-ink">
+              {user.name} {user.surname}
+            </span>
+            <span className="block truncate text-xs text-muted">View profile</span>
+          </span>
+        </Link>
+        <button type="button" onClick={handleLogout} className="icon-btn" aria-label="Log out" title="Log out">
+          <LogOut className="h-[18px] w-[18px]" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    user && (
+      <div className="min-h-dvh bg-canvas">
+        {/* Desktop sidebar */}
+        <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
+          <div className="flex h-16 items-center border-b border-line px-5">
+            <Brand />
+          </div>
+          {navigation}
+          {accountCard}
         </aside>
 
-        {/* Mobile Top Navigation */}
-        <nav className="lg:hidden fixed top-0 left-0 right-0 bg-gray-900 text-white shadow-2xl border-b border-gray-800/50 backdrop-blur-xl z-50">
-          <div className="flex items-center justify-between h-16 px-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/50">
-                <User className="w-6 h-6 text-white" />
-              </div>
-              <h1 className="text-lg font-extrabold tracking-wide bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-                Ginosyan's
-              </h1>
-            </div>
+        {/* Mobile top bar */}
+        <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-line bg-surface/95 px-4 backdrop-blur lg:hidden">
+          <Brand />
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            className="icon-btn"
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </header>
+
+        {/* Mobile drawer */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 top-14 z-30 lg:hidden">
             <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="text-gray-300 hover:text-white p-2"
-            >
-              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-            </button>
-          </div>
-
-          {/* Mobile Menu Dropdown */}
-          {mobileMenuOpen && (
-            <div className="bg-gray-900 border-t border-gray-800/50 max-h-[calc(100vh-4rem)] overflow-y-auto">
-              <nav className="p-4 space-y-2">
-                {navItems.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={navLinkClass}
-                  >
-                    <item.icon className="w-5 h-5" />
-                    <span>{item.label}</span>
-                    {item.badge && item.badge > 0 && (
-                      <span className="ml-auto bg-gradient-to-r from-red-500 to-pink-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                        {item.badge > 9 ? '9+' : item.badge}
-                      </span>
-                    )}
-                  </NavLink>
-                ))}
-              </nav>
+              type="button"
+              className="absolute inset-0 bg-ink/40"
+              aria-label="Close menu"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-surface shadow-pop">
+              {navigation}
+              {accountCard}
             </div>
-          )}
-        </nav>
-
-        {/* Main Content Area */}
-        <main className="flex-1 lg:ml-64 pt-16 lg:pt-0">
-          <div className="min-h-screen">
-            <Outlet context={{ user, setUser }} />
           </div>
+        )}
+
+        <main className="min-h-dvh pt-14 lg:pt-0 lg:pl-64">
+          <Outlet context={{ user, setUser }} />
         </main>
       </div>
     )

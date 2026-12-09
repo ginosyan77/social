@@ -1,4 +1,4 @@
-// Prisma schema for the Social Network database (Neon PostgreSQL).
+﻿// Prisma schema for the Social Network database (Neon PostgreSQL).
 // Mirrors the original SQLite schema from models/init.js: same table and
 // column names, same integer flags (0/1) and unix-second timestamps.
 
@@ -60,6 +60,7 @@ model Post {
   title   String?
   picture String?
   userId  Int?
+  createdAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
 
   author        User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
   comments      Comment[]
@@ -76,6 +77,7 @@ model Comment {
   content String?
   postId  Int?
   userId  Int?
+  createdAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
 
   post   Post? @relation(fields: [postId], references: [id], onDelete: Cascade)
   author User? @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -89,6 +91,7 @@ model Like {
   id     Int  @id @default(autoincrement())
   postId Int?
   userId Int?
+  createdAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
 
   post  Post? @relation(fields: [postId], references: [id], onDelete: Cascade)
   liker User? @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -102,6 +105,7 @@ model Follow {
   id      Int  @id @default(autoincrement())
   userId  Int?
   follows Int?
+  createdAt Int?    @default(dbgenerated("(EXTRACT(epoch FROM now()))::integer"))
 
   follower User? @relation("FollowUser", fields: [userId], references: [id], onDelete: Cascade)
   target   User? @relation("FollowTarget", fields: [follows], references: [id], onDelete: Cascade)

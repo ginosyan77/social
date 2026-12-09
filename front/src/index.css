@@ -1,167 +1,257 @@
 @import "tailwindcss";
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
 
-/* Централизованная цветовая конфигурация - единая цветовая схема для всего сайта */
+/* ──────────────────────────────────────────────────────────────
+   Design tokens. Single source of truth for the whole app.
+   Light product UI: neutral surfaces, ink text, one blue accent.
+   Use the semantic utilities (bg-canvas, bg-surface, text-ink,
+   text-muted, border-line, bg-brand-600 ...) instead of raw
+   Tailwind palette colors.
+   ────────────────────────────────────────────────────────────── */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Brand (azure blue) */
+  --color-brand-50: #eff5ff;
+  --color-brand-100: #dce8ff;
+  --color-brand-200: #bcd3ff;
+  --color-brand-300: #8fb5ff;
+  --color-brand-400: #5a92ff;
+  --color-brand-500: #2f74fb;
+  --color-brand-600: #1a5fe6;
+  --color-brand-700: #154cbd;
+  --color-brand-800: #133f97;
+  --color-brand-900: #12336f;
+
+  /* Neutrals */
+  --color-canvas: #f5f6f8;      /* app background */
+  --color-surface: #ffffff;     /* cards, sidebar, inputs */
+  --color-subtle: #f1f3f5;      /* hover fills, chips, skeletons */
+  --color-line: #e5e7eb;        /* borders and dividers */
+  --color-line-strong: #d0d5dd; /* input borders */
+  --color-ink: #101828;         /* primary text */
+  --color-body: #344054;        /* body text */
+  --color-muted: #667085;       /* secondary text */
+  --color-faint: #98a2b3;       /* placeholders, disabled */
+
+  /* Semantic */
+  --color-like: #e5484d;        /* hearts */
+  --color-danger: #d92d20;
+  --color-danger-soft: #fef3f2;
+  --color-success: #079455;
+  --color-success-soft: #ecfdf3;
+  --color-warning: #b54708;
+  --color-warning-soft: #fffaeb;
+
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-pop: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.08);
+}
+
 @layer base {
-  :root {
-    /* Основные фоновые цвета */
-    --color-bg-primary: #111827; /* gray-900 */
-    --color-bg-secondary: #1f2937; /* gray-800 */
-    --color-bg-tertiary: #374151; /* gray-700 */
-    
-    /* Градиентные цвета (акценты) */
-    --color-accent-blue: #3b82f6; /* blue-500 */
-    --color-accent-purple: #a855f7; /* purple-500 */
-    --color-accent-pink: #ec4899; /* pink-500 */
-    
-    /* Градиентные цвета (текст) */
-    --color-text-blue: #60a5fa; /* blue-400 */
-    --color-text-purple: #c084fc; /* purple-400 */
-    --color-text-pink: #f472b6; /* pink-400 */
-    
-    /* Граничные цвета */
-    --color-border-primary: rgba(55, 65, 81, 0.5); /* gray-700/50 */
-    --color-border-accent: rgba(168, 85, 247, 0.5); /* purple-500/50 */
-    
-    /* Текстовые цвета */
-    --color-text-primary: #ffffff; /* white */
-    --color-text-secondary: #d1d5db; /* gray-300 */
-    --color-text-tertiary: #9ca3af; /* gray-400 */
-    --color-text-muted: #6b7280; /* gray-500 */
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 
-    /* Единая система spacing - Instagram-like */
-    --spacing-xs: 0.5rem;    /* 8px - мелкие элементы */
-    --spacing-sm: 0.75rem;   /* 12px - маленькие отступы */
-    --spacing-md: 1rem;      /* 16px - средние отступы */
-    --spacing-lg: 1.5rem;    /* 24px - большие отступы */
-    --spacing-xl: 2rem;      /* 32px - очень большие отступы */
-    --spacing-2xl: 3rem;     /* 48px - секции */
-    --spacing-3xl: 4rem;     /* 64px - крупные блоки */
-    
-    /* Отступы для страниц */
-    --page-padding-mobile: 1rem;    /* 16px */
-    --page-padding-tablet: 1.5rem;   /* 24px */
-    --page-padding-desktop: 2rem;    /* 32px */
-    
-    /* Вертикальные отступы для страниц */
-    --page-padding-y: 2rem;          /* 32px */
-    --page-padding-y-mobile: 1.5rem; /* 24px */
-    
-    /* Максимальная ширина контента */
-    --content-max-width-narrow: 42rem;  /* 672px - для постов */
-    --content-max-width-medium: 56rem;   /* 896px - для сеток */
-    --content-max-width-wide: 80rem;      /* 1280px - для широких страниц */
-    
-    /* Отступы между элементами */
-    --gap-xs: 0.5rem;   /* 8px */
-    --gap-sm: 0.75rem;  /* 12px */
-    --gap-md: 1rem;     /* 16px */
-    --gap-lg: 1.5rem;   /* 24px */
-    --gap-xl: 2rem;     /* 32px */
-    --gap-2xl: 3rem;    /* 48px */
-    --gap-3xl: 4rem;    /* 64px */
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-body);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+
+  h1, h2, h3, h4 {
+    color: var(--color-ink);
+    letter-spacing: -0.01em;
+  }
+
+  button, [role="button"], a, label[for], summary {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-brand-100);
+    color: var(--color-ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
-/* Utility classes для цветовой конфигурации */
-@layer utilities {
-  .bg-primary {
-    background-color: var(--color-bg-primary);
-  }
-  
-  .bg-secondary {
-    background-color: var(--color-bg-secondary);
-  }
-  
-  .bg-tertiary {
-    background-color: var(--color-bg-tertiary);
-  }
-  
-  .gradient-accent {
-    background: linear-gradient(to right, var(--color-accent-blue), var(--color-accent-purple), var(--color-accent-pink));
-  }
-  
-  .gradient-accent-simple {
-    background: linear-gradient(to right, var(--color-accent-blue), var(--color-accent-purple));
-  }
-  
-  .gradient-text {
-    background: linear-gradient(to right, var(--color-text-blue), var(--color-text-purple), var(--color-text-pink));
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  
-  .border-primary {
-    border-color: var(--color-border-primary);
-  }
-  
-  .border-accent {
-    border-color: var(--color-border-accent);
-  }
-  
-  .text-primary {
-    color: var(--color-text-primary);
-  }
-  
-  .text-secondary {
-    color: var(--color-text-secondary);
-  }
-  
-  .text-tertiary {
-    color: var(--color-text-tertiary);
-  }
-}
-
-/* Единая система spacing - контейнеры для страниц */
+/* ──────────────────────────────────────────────────────────────
+   Components. Reuse these everywhere so every page looks the same.
+   ────────────────────────────────────────────────────────────── */
 @layer components {
-  .page-container {
-    padding: var(--page-padding-y-mobile) var(--page-padding-mobile);
+  /* Page shell */
+  .page {
+    @apply mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8;
   }
-  
-  @media (min-width: 640px) {
-    .page-container {
-      padding: var(--page-padding-y) var(--page-padding-tablet);
-    }
+  .page-wide {
+    @apply mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8;
   }
-  
-  @media (min-width: 1024px) {
-    .page-container {
-      padding: var(--page-padding-y) var(--page-padding-desktop);
-    }
+  .page-header {
+    @apply mb-6 flex flex-wrap items-center justify-between gap-3;
   }
-  
-  .content-container {
-    max-width: var(--content-max-width-narrow);
-    margin-left: auto;
-    margin-right: auto;
+  .page-title {
+    @apply text-2xl font-semibold tracking-tight text-ink;
   }
-  
-  .content-container-medium {
-    max-width: var(--content-max-width-medium);
-    margin-left: auto;
-    margin-right: auto;
+  .page-subtitle {
+    @apply mt-1 text-sm text-muted;
   }
-  
-  .content-container-wide {
-    max-width: var(--content-max-width-wide);
-    margin-left: auto;
-    margin-right: auto;
+  .section-title {
+    @apply text-base font-semibold text-ink;
   }
-  
-  /* Spacing utilities */
-  .space-section {
-    margin-bottom: var(--spacing-2xl);
+
+  /* Surfaces */
+  .card {
+    @apply rounded-2xl border border-line bg-surface shadow-card;
   }
-  
-  .space-block {
-    margin-bottom: var(--spacing-xl);
+  .card-pad {
+    @apply p-4 sm:p-5;
   }
-  
-  .space-element {
-    margin-bottom: var(--spacing-lg);
+  .divider {
+    @apply border-t border-line;
+  }
+
+  /* Buttons */
+  .btn {
+    @apply inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold whitespace-nowrap transition-colors duration-150 select-none disabled:opacity-50;
+  }
+  .btn-sm {
+    @apply h-8 rounded-md px-3 text-[13px];
+  }
+  .btn-lg {
+    @apply h-11 px-5 text-[15px];
+  }
+  .btn-block {
+    @apply w-full;
+  }
+  .btn-primary {
+    @apply bg-brand-600 text-white shadow-sm hover:bg-brand-700 active:bg-brand-800;
+  }
+  .btn-secondary {
+    @apply border border-line-strong bg-surface text-ink shadow-sm hover:bg-subtle;
+  }
+  .btn-ghost {
+    @apply text-body hover:bg-subtle hover:text-ink;
+  }
+  .btn-soft {
+    @apply bg-brand-50 text-brand-700 hover:bg-brand-100;
+  }
+  .btn-danger {
+    @apply bg-danger text-white shadow-sm hover:brightness-95;
+  }
+  .btn-danger-soft {
+    @apply bg-danger-soft text-danger hover:brightness-95;
+  }
+  /* Square icon button, 40px hit area */
+  .icon-btn {
+    @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted transition-colors duration-150 hover:bg-subtle hover:text-ink disabled:opacity-50;
+  }
+
+  /* Forms */
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-ink;
+  }
+  .input {
+    @apply block h-11 w-full rounded-lg border border-line-strong bg-surface px-3.5 text-[15px] text-ink shadow-sm transition-colors duration-150 placeholder:text-faint focus:border-brand-500 focus:ring-4 focus:ring-brand-100 focus:outline-none disabled:bg-subtle disabled:text-faint;
+  }
+  textarea.input {
+    @apply h-auto min-h-24 resize-y py-2.5 leading-relaxed;
+  }
+  .input-error {
+    @apply border-danger focus:border-danger focus:ring-red-100;
+  }
+  .field-error {
+    @apply mt-1.5 text-[13px] text-danger;
+  }
+  .field-hint {
+    @apply mt-1.5 text-[13px] text-muted;
+  }
+
+  /* Inline feedback banners */
+  .alert {
+    @apply flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm;
+  }
+  .alert-error {
+    @apply border-red-200 bg-danger-soft text-danger;
+  }
+  .alert-success {
+    @apply border-green-200 bg-success-soft text-success;
+  }
+  .alert-info {
+    @apply border-brand-200 bg-brand-50 text-brand-800;
+  }
+
+  /* Small pieces */
+  .avatar {
+    @apply shrink-0 rounded-full bg-subtle object-cover ring-1 ring-line;
+  }
+  .badge {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-600 px-1.5 text-[11px] leading-none font-semibold text-white tabular-nums;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full bg-subtle px-2.5 py-1 text-[13px] font-medium text-body transition-colors duration-150;
+  }
+  a.chip:hover, button.chip:hover {
+    @apply bg-brand-50 text-brand-700;
+  }
+  .chip-brand {
+    @apply bg-brand-50 text-brand-700;
+  }
+  .link {
+    @apply font-medium text-brand-600 hover:text-brand-700 hover:underline;
+  }
+
+  /* Segmented tabs: <div class="tabs"><button class="tab tab-active"> */
+  .tabs {
+    @apply inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-subtle p-1;
+  }
+  .tab {
+    @apply inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap text-muted transition-colors duration-150 hover:text-ink;
+  }
+  .tab-active {
+    @apply bg-surface text-ink shadow-card;
+  }
+
+  /* Clickable row inside a card list */
+  .list-row {
+    @apply flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-subtle/70 sm:px-5;
+  }
+
+  /* Empty / loading states */
+  .empty-state {
+    @apply flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-surface px-6 py-14 text-center;
+  }
+  .empty-icon {
+    @apply mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-subtle text-muted;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-lg bg-subtle;
+  }
+  .spinner {
+    @apply inline-block h-5 w-5 animate-spin rounded-full border-2 border-line-strong border-t-brand-600;
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    @apply fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4;
+  }
+  .modal {
+    @apply w-full max-w-md rounded-2xl bg-surface p-6 shadow-pop;
   }
 }
-

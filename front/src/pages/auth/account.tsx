@@ -1,256 +1,577 @@
-import { Outlet, useParams, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import {
+  Ban,
+  Check,
+  Clock,
+  Flag,
+  ImageOff,
+  Lock,
+  MessageCircle,
+  MoreHorizontal,
+  UserPlus,
+  UserX,
+} from "lucide-react";
 import { Axios } from "../../lib/api";
-import { type IAccount, type IPost } from "../../types";
-import { Image } from "../../lib/helpers/image";
-import { useHttp } from "../../lib/hooks/useHttp";
-import { useState } from "react";
-import { Ban, Flag, MoreVertical } from "lucide-react";
+import { IContext, IResponse, IUser } from "../../types";
+import { Avatar, EmptyState, Loader } from "../../components/ui";
+import { PostGrid, ProfileCover, type ProfilePost, type ProfileUser } from "./profile";
+
+interface AccountData extends ProfileUser {
+  available?: boolean;
+  connection?: {
+    following?: boolean;
+    followsMe?: boolean;
+    requested?: boolean;
+    blockedMe?: boolean;
+    didIBlock?: boolean;
+  };
+  followers?: IUser[];
+  following?: IUser[];
+  posts?: ProfilePost[];
+}
+
+type Dialog = "block" | "report" | null;
 
 export const Account = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [showMenu, setShowMenu] = useState(false);
-  const [showReportModal, setShowReportModal] = useState(false);
-  const [reportReason, setReportReason] = useState("");
+  const { user, setUser } = useOutletContext<IContext>();
+
+  const [account, setAccount] = useState<AccountData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notFound, setNotFound] = useState(false);
+
   const [followLoading, setFollowLoading] = useState(false);
-  const { loading, data: account, error, refetch } = useHttp<IAccount>(
-    "/account/" + id,
-    { method: "GET" }
+  const [blockLoading, setBlockLoading] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [reportReason, setReportReason] = useState("");
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState("");
+
+  // Guards against a slow response for a previous profile overwriting the current one
+  const currentId = useRef(id);
+  currentId.current = id;
+
+  const isOwnProfile = !!id && Number(id) === user.id;
+
+  const load = useCallback(
+    async (silent = false) => {
+      if (!id) return;
+      if (!silent) {
+        setLoading(true);
+        setError("");
+        setNotFound(false);
+      }
+      try {
+        const res = await Axios.get<IResponse<AccountData>>(`/account/${id}`);
+        if (currentId.current !== id) return;
+        if (res.data.status === "error" || !res.data.payload) {
+          if (!silent) setNotFound(true);
+          return;
+        }
+        setAccount(res.data.payload);
+      } catch {
+        if (currentId.current === id && !silent) setError("We couldn't load this profile.");
+      } finally {
+        if (currentId.current === id && !silent) setLoading(false);
+      }
+    },
+    [id]
   );
 
-  const handleFollow = async () => {
-    if (followLoading || account?.connection.requested) {
+  useEffect(() => {
+    if (isOwnProfile) {
+      navigate("/profile", { replace: true });
       return;
     }
+    setAccount(null);
+    setActionError("");
+    setNotice("");
+    setMenuOpen(false);
+    setDialog(null);
+    load();
+  }, [id, isOwnProfile, load, navigate]);
 
+  // Close the menu / dialogs with Escape
+  useEffect(() => {
+    if (!menuOpen && !dialog) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      if (!reportLoading && !blockLoading) setDialog(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen, dialog, reportLoading, blockLoading]);
+
+  /** Keep the logged-in user's "following" list (sidebar / own profile counters) in sync. */
+  const syncMyFollowing = (isFollowing: boolean) => {
+    if (!account) return;
+    const others = (user.following || []).filter((item) => item.id !== account.id);
+    setUser({
+      ...user,
+      following: isFollowing ? [...others, account as unknown as IUser] : others,
+    });
+  };
+
+  const handleFollow = async () => {
+    if (!account || followLoading) return;
     setFollowLoading(true);
+    setActionError("");
+    setNotice("");
     try {
-      await Axios.post("/account/follow/" + id);
-      await refetch();
+      const res = await Axios.post<IResponse>(`/account/follow/${account.id}`);
+      if (res.data.status === "error") {
+        setActionError(res.data.message || "We couldn't update the follow status.");
+        return;
+      }
+      const message = res.data.message;
+      setAccount((prev) =>
+        prev
+          ? {
+              ...prev,
+              connection: {
+                ...prev.connection,
+                following: message === "following",
+                requested: message === "requested",
+              },
+            }
+          : prev
+      );
+      syncMyFollowing(message === "following");
+      // Followers count and post visibility depend on the new relationship
+      await load(true);
+    } catch {
+      setActionError("We couldn't update the follow status. Please try again.");
     } finally {
       setFollowLoading(false);
     }
   };
 
-  const followLabel = account?.connection.following
-    ? "Following"
-    : account?.connection.requested
-      ? "Requested"
-      : followLoading
-        ? "Following..."
-        : "Follow";
-
-  const handleBlock = () => {
-    if (!confirm("Are you sure you want to block this user?")) return;
-    
-    Axios.post(`/block/${id}`)
-      .then(() => {
-        alert("User blocked successfully");
-        navigate("/profile");
-      })
-      .catch((err) => {
-        console.error("Error blocking user:", err);
-        alert("Failed to block user");
-      });
+  const handleBlockToggle = async () => {
+    if (!account || blockLoading) return;
+    setBlockLoading(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const res = await Axios.post<IResponse<AccountData | undefined>>(`/block/${account.id}`);
+      if (res.data.status === "error") {
+        setActionError(res.data.message || "We couldn't update the block.");
+        return;
+      }
+      if (res.data.message === "blocked") {
+        setAccount((prev) =>
+          prev
+            ? {
+                ...prev,
+                available: false,
+                connection: {
+                  ...prev.connection,
+                  following: false,
+                  followsMe: false,
+                  requested: false,
+                  didIBlock: true,
+                },
+                followers: [],
+                following: [],
+                posts: [],
+              }
+            : prev
+        );
+        // Blocking removes the follow relationship in both directions
+        setUser({
+          ...user,
+          following: (user.following || []).filter((item) => item.id !== account.id),
+          followers: (user.followers || []).filter((item) => item.id !== account.id),
+        });
+      } else if (res.data.payload) {
+        setAccount(res.data.payload);
+      } else {
+        await load(true);
+      }
+      setDialog(null);
+    } catch {
+      setActionError("We couldn't update the block. Please try again.");
+      setDialog(null);
+    } finally {
+      setBlockLoading(false);
+    }
   };
 
-  const handleReport = () => {
-    if (!reportReason.trim()) {
-      alert("Please provide a reason for reporting");
+  const closeReport = () => {
+    if (reportLoading) return;
+    setDialog(null);
+    setReportReason("");
+    setReportError("");
+  };
+
+  const handleReport = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!account || reportLoading) return;
+    const reason = reportReason.trim();
+    if (!reason) {
+      setReportError("Please tell us why you are reporting this account.");
       return;
     }
-
-    Axios.post(`/report/${id}`, { reason: reportReason })
-      .then(() => {
-        alert("User reported successfully. Thank you for your report.");
-        setShowReportModal(false);
-        setReportReason("");
-      })
-      .catch((err) => {
-        console.error("Error reporting user:", err);
-        alert("Failed to report user");
-      });
+    setReportLoading(true);
+    setReportError("");
+    try {
+      const res = await Axios.post<IResponse>(`/report/${account.id}`, { reason });
+      if (res.data.status === "error") {
+        setReportError(res.data.message || "We couldn't send your report.");
+        return;
+      }
+      setDialog(null);
+      setReportReason("");
+      setNotice("Thanks, your report was sent. We'll take a look.");
+    } catch {
+      setReportError("We couldn't send your report. Please try again.");
+    } finally {
+      setReportLoading(false);
+    }
   };
 
-  return (
-    <div className="min-h-screen bg-gray-900 flex flex-col items-center justify-start py-10 px-4 relative overflow-hidden">
-      {/* Decorative Background */}
-      <div className="absolute -top-40 -left-40 w-80 h-80 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute -bottom-40 -right-40 w-80 h-80 bg-gradient-to-br from-pink-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
-      
-      {loading && (
-        <div className="flex flex-col items-center gap-4 z-10 relative">
-          <div className="w-16 h-16 border-4 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-gray-300 font-semibold">Loading...</p>
+  if (isOwnProfile) return null;
+
+  if (loading) {
+    return (
+      <div className="page-wide">
+        <Loader label="Loading profile" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="page-wide">
+        <div className="alert alert-error items-center justify-between" role="alert">
+          <span>{error}</span>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => load()}>
+            Try again
+          </button>
         </div>
-      )}
-      {error && <p className="text-red-400 text-lg z-10 relative">{error}</p>}
+      </div>
+    );
+  }
 
-      {account && (
-        <div className="bg-gray-800/90 backdrop-blur-xl rounded-3xl shadow-2xl shadow-gray-900/50 border border-gray-700/50 w-full max-w-4xl flex flex-col items-center p-8 gap-6 z-10 relative">
-          
-          {/* PROFILE HEADER */}
-          <div className="flex flex-col md:flex-row items-center md:items-start w-full gap-6">
-            {/* Profile Picture */}
-            <div className="relative w-40 h-40 md:w-44 md:h-44 group flex-shrink-0">
-              <div className="absolute inset-0 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 rounded-full blur-lg opacity-50 group-hover:opacity-70 transition-opacity"></div>
-              <Image
-                src={account.picture}
-                className="relative w-full h-full rounded-full border-4 border-transparent bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 bg-clip-border object-cover shadow-xl transition-transform duration-500 group-hover:scale-110 group-hover:rotate-3"
-              />
-              <span className="absolute -bottom-2 right-0 bg-gradient-to-r from-green-500 to-emerald-500 text-white px-3 py-1 text-xs rounded-full shadow-lg shadow-green-500/50 font-semibold">
-                Online
-              </span>
-            </div>
+  if (notFound || !account) {
+    return (
+      <div className="page-wide">
+        <EmptyState
+          icon={UserX}
+          title="Profile not found"
+          description="This account doesn't exist or is no longer available."
+          action={
+            <Link to="/profile/search" className="btn btn-secondary">
+              Search people
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
 
-            {/* Name / Stats / Bio */}
-            <div className="flex-1 flex flex-col items-center md:items-start gap-4 w-full">
-              <div className="flex items-center gap-4 flex-wrap">
-                <h1 className="text-3xl font-extrabold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent tracking-wide">
-                  {account.name} {account.surname}
-                </h1>
-                <button
-                  onClick={handleFollow}
-                  disabled={followLoading || account.connection?.requested}
-                  className={`px-6 py-2.5 rounded-full font-semibold shadow-lg transition-all duration-300 transform hover:-translate-y-1 hover:scale-105 
-                    ${
-                      account.connection?.following
-                        ? "bg-gray-700 hover:bg-gray-600 text-gray-200"
-                        : account.connection?.requested
-                          ? "bg-yellow-500/80 text-white cursor-default"
-                        : "bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white"
-                    } ${followLoading ? "opacity-70 cursor-not-allowed" : ""}`}
-                >
-                  {followLabel}
-                </button>
-                
-                {/* More Options Menu */}
-                <div className="relative">
+  const connection = account.connection || {};
+  const fullName = `${account.name} ${account.surname}`;
+  const blockedMe = !!connection.blockedMe;
+  const didIBlock = !!connection.didIBlock;
+  const blocked = blockedMe || didIBlock || account.available === false;
+  const locked = !blocked && !!account.isPrivate && !connection.following;
+  const posts = account.posts || [];
+
+  const count = (list?: unknown[]) => (blocked || (locked && !list) ? "–" : list?.length || 0);
+  const stats = [
+    { label: "posts", value: count(account.posts) },
+    { label: "followers", value: count(account.followers) },
+    { label: "following", value: count(account.following) },
+  ];
+
+  const followButton = connection.following
+    ? { label: "Following", icon: Check, primary: false, hint: "Unfollow" }
+    : connection.requested
+      ? { label: "Requested", icon: Clock, primary: false, hint: "Cancel follow request" }
+      : connection.followsMe
+        ? { label: "Follow back", icon: UserPlus, primary: true, hint: "Follow back" }
+        : { label: "Follow", icon: UserPlus, primary: true, hint: "Follow" };
+
+  return (
+    <div className="page-wide">
+      <section className="card overflow-hidden">
+        <ProfileCover cover={blocked ? null : account.cover} name={fullName} />
+        <div className="px-4 pb-5 sm:px-6 sm:pb-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <Avatar
+              src={blocked ? null : account.picture}
+              name={fullName}
+              size="2xl"
+              className="-mt-16 ring-4 ring-surface"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!blocked && (
+                <>
                   <button
-                    onClick={() => setShowMenu(!showMenu)}
-                    className="p-2 rounded-full bg-gray-700/50 hover:bg-gray-700 transition-colors"
+                    type="button"
+                    onClick={handleFollow}
+                    disabled={followLoading}
+                    title={followButton.hint}
+                    className={`btn ${followButton.primary ? "btn-primary" : "btn-secondary"}`}
                   >
-                    <MoreVertical className="w-5 h-5 text-gray-300" />
+                    <followButton.icon className="h-4 w-4" aria-hidden="true" />
+                    {followButton.label}
                   </button>
-                  
-                  {showMenu && (
-                    <div className="absolute right-0 mt-2 w-48 bg-gray-800 rounded-xl shadow-xl border border-gray-700/50 z-50 overflow-hidden">
+                  <Link to="/profile/messages" state={{ userId: account.id }} className="btn btn-secondary">
+                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                    Message
+                  </Link>
+                </>
+              )}
+              {didIBlock && (
+                <button
+                  type="button"
+                  onClick={handleBlockToggle}
+                  disabled={blockLoading}
+                  className="btn btn-secondary"
+                >
+                  {blockLoading ? "Unblocking…" : "Unblock"}
+                </button>
+              )}
+
+              <div className="relative">
+                <button
+                  type="button"
+                  className="icon-btn border border-line-strong bg-surface"
+                  aria-label="More options"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((open) => !open)}
+                >
+                  <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+                </button>
+                {menuOpen && (
+                  <>
+                    <button
+                      type="button"
+                      className="fixed inset-0 z-10 cursor-default"
+                      aria-label="Close menu"
+                      tabIndex={-1}
+                      onClick={() => setMenuOpen(false)}
+                    />
+                    <div
+                      role="menu"
+                      className="absolute right-0 z-20 mt-2 w-48 rounded-xl border border-line bg-surface p-1 shadow-pop"
+                    >
+                      {!didIBlock && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-danger hover:bg-danger-soft"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setDialog("block");
+                          }}
+                        >
+                          <Ban className="h-4 w-4" aria-hidden="true" />
+                          Block
+                        </button>
+                      )}
                       <button
+                        type="button"
+                        role="menuitem"
+                        className="flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-body hover:bg-subtle hover:text-ink"
                         onClick={() => {
-                          handleBlock();
-                          setShowMenu(false);
+                          setMenuOpen(false);
+                          setReportError("");
+                          setDialog("report");
                         }}
-                        className="w-full px-4 py-3 text-left text-red-400 hover:bg-gray-700/50 transition-colors flex items-center gap-2"
                       >
-                        <Ban className="w-4 h-4" />
-                        Block User
-                      </button>
-                      <button
-                        onClick={() => {
-                          setShowReportModal(true);
-                          setShowMenu(false);
-                        }}
-                        className="w-full px-4 py-3 text-left text-orange-400 hover:bg-gray-700/50 transition-colors flex items-center gap-2"
-                      >
-                        <Flag className="w-4 h-4" />
-                        Report User
+                        <Flag className="h-4 w-4" aria-hidden="true" />
+                        Report
                       </button>
                     </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Stats */}
-              <div className="flex gap-8 text-gray-300 font-semibold text-sm mt-2 bg-gray-800/50 rounded-xl p-4 border border-gray-700/50">
-                <div className="flex flex-col items-center">
-                  <span className="text-2xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">{account.posts?.length || 0}</span>
-                  <span className="text-xs text-gray-400 uppercase tracking-wide">Posts</span>
-                </div>
-                <div className="w-px h-12 bg-gradient-to-b from-transparent via-gray-600 to-transparent"></div>
-                <div className="flex flex-col items-center">
-                  <span className="text-2xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">{account.followers?.length || 0}</span>
-                  <span className="text-xs text-gray-400 uppercase tracking-wide">Followers</span>
-                </div>
-                <div className="w-px h-12 bg-gradient-to-b from-transparent via-gray-600 to-transparent"></div>
-                <div className="flex flex-col items-center">
-                  <span className="text-2xl font-bold bg-gradient-to-r from-pink-400 to-blue-400 bg-clip-text text-transparent">{account.following?.length || 0}</span>
-                  <span className="text-xs text-gray-400 uppercase tracking-wide">Following</span>
-                </div>
+                  </>
+                )}
               </div>
             </div>
           </div>
 
-          {/* DIVIDER */}
-          <div className="w-full h-px bg-gradient-to-r from-transparent via-gray-700 to-transparent my-6"></div>
-
-          {/* POSTS GRID */}
-          <div className="w-full grid grid-cols-3 gap-2 sm:gap-3">
-            {account.posts?.length === 0 ? (
-              <div className="col-span-3 text-center py-12">
-                <p className="text-gray-400 text-lg">No posts yet</p>
-              </div>
-            ) : (
-              account.posts?.map((post) => (
-                <div 
-                  key={post.id} 
-                  className="relative group overflow-hidden rounded-xl cursor-pointer border-2 border-gray-700/50 hover:border-purple-500/50 transition-all duration-300 bg-gray-800/50"
-                  onClick={() => navigate(`/profile/comment/${post.id}`)}
-                >
-                  <Image
-                    src={post.picture}
-                    className="w-full h-36 sm:h-48 object-cover transition-transform duration-500 group-hover:scale-110"
-                  />
-
-                  {/* Hover overlay */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center text-white font-semibold text-sm">
-                    View Post
-                  </div>
-                </div>
-              ))
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <h1 className="page-title break-words">{fullName}</h1>
+            {!!account.isPrivate && (
+              <span className="chip">
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                Private
+              </span>
             )}
-          </div>  
-        </div>
-      )}
+            {!blocked && connection.followsMe && <span className="chip chip-brand">Follows you</span>}
+          </div>
 
-      {/* Report Modal */}
-      {showReportModal && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-gray-800 rounded-3xl p-8 max-w-md w-full border border-gray-700/50 shadow-2xl">
-            <h2 className="text-2xl font-bold text-white mb-4 bg-gradient-to-r from-orange-400 to-red-400 bg-clip-text text-transparent">
-              Report User
-            </h2>
-            <p className="text-gray-400 mb-4">
-              Please provide a reason for reporting {account?.name} {account?.surname}
+          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[15px]">
+            {stats.map((stat) => (
+              <span key={stat.label} className="inline-flex items-center gap-1.5">
+                <span className="font-semibold text-ink tabular-nums">{stat.value}</span>
+                <span className="text-muted">{stat.label}</span>
+              </span>
+            ))}
+          </div>
+
+          {actionError && (
+            <p className="alert alert-error mt-4" role="alert">
+              {actionError}
             </p>
-            <textarea
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              placeholder="Reason for reporting..."
-              className="w-full px-4 py-3 rounded-xl bg-gray-700/80 border border-gray-600/50 text-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-orange-500/50 transition-all duration-300 mb-4 resize-none"
-              rows={4}
-            />
-            <div className="flex gap-3">
+          )}
+          {notice && (
+            <p className="alert alert-success mt-4" role="status">
+              {notice}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="mt-8" aria-labelledby="account-posts-title">
+        {blocked ? (
+          <EmptyState
+            icon={Ban}
+            title={didIBlock ? `You blocked ${account.name}` : "This profile isn't available"}
+            description={
+              didIBlock
+                ? "You can't see each other's posts or message each other while the block is active."
+                : "You can't view this account's posts or interact with it."
+            }
+            action={
+              didIBlock ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleBlockToggle}
+                  disabled={blockLoading}
+                >
+                  {blockLoading ? "Unblocking…" : "Unblock"}
+                </button>
+              ) : undefined
+            }
+          />
+        ) : locked ? (
+          <EmptyState
+            icon={Lock}
+            title="This account is private"
+            description={
+              connection.requested
+                ? `Your follow request was sent. You'll see ${account.name}'s posts once it is accepted.`
+                : `Follow ${account.name} to see their posts.`
+            }
+          />
+        ) : (
+          <>
+            <h2 id="account-posts-title" className="section-title mb-4">
+              Posts
+            </h2>
+            {posts.length === 0 ? (
+              <EmptyState
+                icon={ImageOff}
+                title="No posts yet"
+                description={`When ${account.name} shares something, it will show up here.`}
+              />
+            ) : (
+              <PostGrid posts={posts} />
+            )}
+          </>
+        )}
+      </section>
+
+      {dialog === "block" && (
+        <div
+          className="modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !blockLoading) setDialog(null);
+          }}
+        >
+          <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="block-title">
+            <h2 id="block-title" className="text-lg font-semibold text-ink">
+              Block {fullName}?
+            </h2>
+            <p className="mt-2 text-sm text-muted">
+              They won't be able to see your profile, follow you or message you. You will stop following each
+              other. You can unblock them at any time.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
               <button
-                onClick={handleReport}
-                className="flex-1 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-white font-semibold shadow-lg shadow-orange-500/50 hover:shadow-orange-500/70 transition-all duration-300"
-              >
-                Submit Report
-              </button>
-              <button
-                onClick={() => {
-                  setShowReportModal(false);
-                  setReportReason("");
-                }}
-                className="flex-1 py-3 rounded-xl bg-gray-700 text-gray-300 font-semibold hover:bg-gray-600 transition-all duration-300"
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setDialog(null)}
+                disabled={blockLoading}
+                autoFocus
               >
                 Cancel
               </button>
+              <button type="button" className="btn btn-danger" onClick={handleBlockToggle} disabled={blockLoading}>
+                {blockLoading ? "Blocking…" : "Block"}
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      <Outlet />
+      {dialog === "report" && (
+        <div
+          className="modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeReport();
+          }}
+        >
+          <form
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-title"
+            onSubmit={handleReport}
+          >
+            <h2 id="report-title" className="text-lg font-semibold text-ink">
+              Report {fullName}
+            </h2>
+            <p className="mt-2 text-sm text-muted">Your report is private. Tell us what is wrong with this account.</p>
+            <div className="mt-4">
+              <label htmlFor="report-reason" className="label">
+                Reason
+              </label>
+              <textarea
+                id="report-reason"
+                value={reportReason}
+                onChange={(event) => {
+                  setReportReason(event.target.value);
+                  if (reportError) setReportError("");
+                }}
+                placeholder="Spam, harassment, fake account…"
+                rows={4}
+                maxLength={500}
+                autoFocus
+                aria-invalid={!!reportError}
+                aria-describedby={reportError ? "report-error" : undefined}
+                className={`input ${reportError ? "input-error" : ""}`}
+              />
+              {reportError && (
+                <p id="report-error" className="field-error" role="alert">
+                  {reportError}
+                </p>
+              )}
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button type="button" className="btn btn-secondary" onClick={closeReport} disabled={reportLoading}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={reportLoading}>
+                {reportLoading ? "Sending…" : "Send report"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

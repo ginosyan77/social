@@ -1,78 +1,194 @@
-import { useNavigate, useOutletContext } from "react-router-dom";
-import { IContext } from "../../types";
+import { useEffect, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import { Heart, ImagePlus, Lock, MessageCircle, Pencil } from "lucide-react";
+import { IContext, IResponse, IUser } from "../../types";
 import { Axios } from "../../lib/api";
-import { Users, UserPlus, Edit, LogOut, Camera } from "lucide-react";
+import { mediaUrl } from "../../lib/helpers/image";
+import { Avatar, EmptyState } from "../../components/ui";
+
+/** Fields the API sends for a profile that are not part of the shared IUser type. */
+export type ProfileUser = Omit<IUser, "login" | "password" | "picture"> & {
+  picture?: string | null;
+  cover?: string | null;
+  isPrivate?: number | boolean;
+};
+
+export interface ProfilePost {
+  id: number | string;
+  title?: string | null;
+  picture?: string | null;
+  likes?: unknown[];
+  comments?: unknown[];
+}
+
+/** Cover image, or a neutral block when the user has none. */
+export const ProfileCover = ({ cover, name }: { cover?: string | null; name: string }) =>
+  cover ? (
+    <img
+      src={mediaUrl(cover)}
+      alt={`${name}'s cover`}
+      loading="lazy"
+      className="h-40 w-full bg-subtle object-cover sm:h-56"
+    />
+  ) : (
+    <div className="h-40 w-full bg-brand-50 sm:h-56" aria-hidden="true" />
+  );
+
+/** Square grid of posts; each tile opens the post. */
+export const PostGrid = ({ posts }: { posts: ProfilePost[] }) => (
+  <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    {posts.map((post) => {
+      const likes = post.likes?.length || 0;
+      const comments = post.comments?.length || 0;
+      return (
+        <li key={post.id}>
+          <Link
+            to={`/profile/comment/${post.id}`}
+            className="group relative block aspect-square overflow-hidden rounded-2xl border border-line bg-subtle"
+            aria-label={post.title ? `Open post: ${post.title}` : "Open post"}
+          >
+            {post.picture ? (
+              <img
+                src={mediaUrl(post.picture)}
+                alt={post.title || "Post picture"}
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center p-4 text-center">
+                <span className="line-clamp-5 text-sm break-words text-body">{post.title || "Untitled post"}</span>
+              </span>
+            )}
+            <span className="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-ink/60 px-3 py-2 text-[13px] font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+              <span className="inline-flex items-center gap-1">
+                <Heart className="h-4 w-4" aria-hidden="true" />
+                {likes}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                {comments}
+              </span>
+            </span>
+          </Link>
+        </li>
+      );
+    })}
+  </ul>
+);
+
+export const PostGridSkeleton = () => (
+  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" role="status" aria-label="Loading posts">
+    {Array.from({ length: 6 }).map((_, index) => (
+      <div key={index} className="skeleton aspect-square rounded-2xl" />
+    ))}
+  </div>
+);
 
 export const Profile = () => {
-  const { user } = useOutletContext<IContext>();
-  const navigate = useNavigate();
+  const { user: contextUser } = useOutletContext<IContext>();
+  const user = contextUser as ProfileUser;
+  const fullName = `${user.name} ${user.surname}`;
 
-  const handleLogout = () => {
-    Axios.post("/logout").then(() => navigate("/login"));
+  const [posts, setPosts] = useState<ProfilePost[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadPosts = () => {
+    setLoading(true);
+    setError("");
+    Axios.get<IResponse<ProfilePost[]>>("/posts")
+      .then((res) => {
+        const payload = res.data.payload;
+        setPosts(Array.isArray(payload) ? payload : []);
+      })
+      .catch(() => setError("We couldn't load your posts."))
+      .finally(() => setLoading(false));
   };
 
+  useEffect(() => {
+    loadPosts();
+  }, []);
+
+  const stats = [
+    { label: "posts", value: loading || error ? null : posts.length, to: "/profile/posts" },
+    { label: "followers", value: user.followers?.length || 0, to: "/profile/followers" },
+    { label: "following", value: user.following?.length || 0, to: "/profile/followings" },
+  ];
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-900 page-container">
-      <div className="w-full max-w-md bg-gray-800/90 backdrop-blur-xl shadow-2xl rounded-3xl p-8 sm:p-10 text-center border border-gray-700/50 relative overflow-hidden">
-        {/* Decorative gradient background */}
-        <div className="absolute top-0 left-0 w-full h-32 bg-gradient-to-br from-blue-500/20 via-purple-500/20 to-pink-500/20 blur-3xl"></div>
-        
-        {/* Profile Picture with Camera Icon - Neomorphic */}
-        <div className="relative inline-block group z-10">
-          <div className="absolute inset-0 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 rounded-full blur-lg opacity-50 group-hover:opacity-70 transition-opacity"></div>
-          <img
-            src={
-              user.picture
-                ? import.meta.env.VITE_BASE + user.picture
-                : import.meta.env.VITE_DEFAULT_PIC
+    <div className="page-wide">
+      <section className="card overflow-hidden">
+        <ProfileCover cover={user.cover} name={fullName} />
+        <div className="px-4 pb-5 sm:px-6 sm:pb-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <Avatar src={user.picture} name={fullName} size="2xl" className="-mt-16 ring-4 ring-surface" />
+            <Link to="/profile/settings" className="btn btn-primary">
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              Edit profile
+            </Link>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <h1 className="page-title break-words">{fullName}</h1>
+            {!!user.isPrivate && (
+              <span className="chip">
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                Private
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1">
+            {stats.map((stat) => (
+              <Link
+                key={stat.label}
+                to={stat.to}
+                className="-mx-1 inline-flex h-10 items-center gap-1.5 rounded-lg px-1 text-[15px] hover:underline"
+              >
+                <span className="font-semibold text-ink tabular-nums">{stat.value ?? "–"}</span>
+                <span className="text-muted">{stat.label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-8" aria-labelledby="profile-posts-title">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id="profile-posts-title" className="section-title">
+            Posts
+          </h2>
+          {posts.length > 0 && (
+            <Link to="/profile/posts" className="link text-sm">
+              Manage posts
+            </Link>
+          )}
+        </div>
+
+        {loading ? (
+          <PostGridSkeleton />
+        ) : error ? (
+          <div className="alert alert-error items-center justify-between" role="alert">
+            <span>{error}</span>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={loadPosts}>
+              Try again
+            </button>
+          </div>
+        ) : posts.length === 0 ? (
+          <EmptyState
+            icon={ImagePlus}
+            title="No posts yet"
+            description="Share a photo or a thought and it will show up here."
+            action={
+              <Link to="/profile/posts" className="btn btn-secondary">
+                Create a post
+              </Link>
             }
-            alt="Profile"
-            className="relative w-32 h-32 sm:w-40 sm:h-40 rounded-full mx-auto shadow-2xl border-4 border-transparent bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 bg-clip-border object-cover transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3"
-            style={{ borderImage: 'linear-gradient(135deg, #3b82f6, #a855f7, #ec4899) 1' }}
           />
-          <div className="absolute bottom-0 right-0 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 p-2.5 rounded-full shadow-lg shadow-purple-500/50 border-4 border-gray-800 group-hover:scale-110 group-hover:shadow-purple-500/70 transition-all duration-300">
-            <Camera className="w-5 h-5 text-white" />
-          </div>
-        </div>
-
-        {/* Username */}
-        <h2 className="mt-6 text-3xl font-extrabold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent z-10 relative">{user?.name}</h2>
-        <p className="text-gray-400 text-sm mt-1 z-10 relative">{user?.surname}</p>
-
-        {/* Followers / Following - Neomorphic Cards */}
-        <div className="mt-10 flex justify-around text-gray-300 bg-gray-800/80 rounded-2xl p-6 border border-gray-700/50 shadow-lg shadow-gray-900/50 z-10 relative">
-          <div className="flex flex-col items-center gap-2">
-            <div className="p-2 bg-gradient-to-br from-blue-500/20 to-blue-600/20 rounded-lg">
-              <Users className="w-6 h-6 text-blue-400" />
-            </div>
-            <span className="text-2xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">{user.followers?.length || 0}</span>
-            <span className="text-xs text-gray-400 uppercase tracking-wide font-semibold">Followers</span>
-          </div>
-          <div className="w-px h-16 bg-gradient-to-b from-transparent via-gray-600 to-transparent"></div>
-          <div className="flex flex-col items-center gap-2">
-            <div className="p-2 bg-gradient-to-br from-purple-500/20 to-pink-500/20 rounded-lg">
-              <UserPlus className="w-6 h-6 text-purple-400" />
-            </div>
-            <span className="text-2xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">{user.following?.length || 0}</span>
-            <span className="text-xs text-gray-400 uppercase tracking-wide font-semibold">Following</span>
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="mt-10 flex flex-col space-y-4 z-10 relative">
-          <button className="w-full py-3.5 rounded-xl bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 text-white font-bold shadow-lg shadow-purple-500/50 hover:shadow-purple-500/70 hover:scale-[1.02] transition-all duration-300 flex items-center justify-center gap-2">
-            <Edit className="w-5 h-5" />
-            Edit Profile
-          </button>
-          <button
-            onClick={handleLogout}
-            className="w-full py-3.5 rounded-xl bg-gray-800/80 text-gray-300 font-semibold border-2 border-gray-700/50 hover:bg-gray-700/80 hover:border-gray-600/50 hover:text-white transition-all duration-300 flex items-center justify-center gap-2 shadow-lg"
-          >
-            <LogOut className="w-5 h-5" />
-            Logout
-          </button>
-        </div>
-      </div>
+        ) : (
+          <PostGrid posts={posts} />
+        )}
+      </section>
     </div>
   );
 };

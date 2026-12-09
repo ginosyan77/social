@@ -1,287 +1,450 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import axios from "axios";
+import { CircleAlert, Heart, MessageCircle, Newspaper, Pencil, Repeat2, Trash2, X } from "lucide-react";
 import { Axios } from "../../lib/api";
-import { IResponse, Post } from "../../types";
-import { useNavigate } from "react-router-dom";
-import { Image } from "../../lib/helpers/image";
-import { Heart, MessageCircle, Share2, MoreVertical, Calendar, User, Edit, Trash2, Repeat2 } from "lucide-react";
-import { useOutletContext } from "react-router-dom";
-import { IContext } from "../../types";
+import { IContext, IResponse, IUser, Post } from "../../types";
+import { mediaUrl } from "../../lib/helpers/image";
+import { Avatar, EmptyState, PageHeader, timeAgo } from "../../components/ui";
+
+/** A post as the API returns it (feed, trending, hashtag, own posts, single post). */
+export interface PostComment {
+  id: number;
+  content: string;
+  user?: IUser;
+  createdAt?: string | number;
+}
+
+export type FeedPost = Omit<Post, "picture" | "comments" | "likes"> & {
+  picture?: string | null;
+  likes?: IUser[];
+  comments?: PostComment[];
+  likesCount?: number;
+  commentsCount?: number;
+  score?: number;
+};
+
+/** Message from an API error response, or a fallback. */
+export const apiError = (err: unknown, fallback: string): string => {
+  if (axios.isAxiosError(err)) {
+    const message = (err.response?.data as { message?: unknown } | undefined)?.message;
+    if (typeof message === "string" && message) return message;
+  }
+  return fallback;
+};
+
+const HASHTAG = /(#[\p{L}\p{N}_]+)/gu;
+
+/** Post text with #hashtags turned into links. */
+export const PostText = ({ text, className = "" }: { text?: string | null; className?: string }) => {
+  if (!text) return null;
+  const parts: ReactNode[] = text.split(HASHTAG).map((part, index) =>
+    index % 2 === 1 ? (
+      <Link
+        key={index}
+        to={`/profile/hashtag/${encodeURIComponent(part.slice(1))}`}
+        className="font-medium text-brand-600 hover:text-brand-700 hover:underline"
+      >
+        {part}
+      </Link>
+    ) : (
+      part
+    ),
+  );
+  return <p className={`text-[15px] break-words whitespace-pre-wrap text-body ${className}`}>{parts}</p>;
+};
+
+export const isOwnPost = (post: FeedPost, user?: IUser | null): boolean =>
+  !!user && (post.userId === user.id || post.author?.id === user.id);
+
+export const isPostLiked = (post: FeedPost, user?: IUser | null): boolean =>
+  post.isLiked ?? (!!user && !!post.likes?.some((like) => like?.id === user.id));
+
+export const likeCount = (post: FeedPost): number => post.likes?.length ?? post.likesCount ?? 0;
+export const commentCount = (post: FeedPost): number => post.comments?.length ?? post.commentsCount ?? 0;
+
+/** The post after the current user liked / unliked it. */
+export const withLike = (post: FeedPost, user: IUser | null | undefined, liked: boolean): FeedPost => {
+  const wasLiked = isPostLiked(post, user);
+  if (wasLiked === liked) return { ...post, isLiked: liked };
+  const delta = liked ? 1 : -1;
+  const next: FeedPost = { ...post, isLiked: liked };
+  if (post.likes) {
+    const others = post.likes.filter((like) => like?.id !== user?.id);
+    if (liked) next.likes = user ? [...others, user] : [...post.likes, {} as IUser];
+    else next.likes = others.length < post.likes.length ? others : post.likes.slice(0, -1);
+  }
+  if (typeof post.likesCount === "number") next.likesCount = Math.max(0, post.likesCount + delta);
+  return next;
+};
+
+interface PostCardProps {
+  post: FeedPost;
+  /** Signed-in user: decides ownership and the liked state when the API does not send `isLiked` */
+  user?: IUser | null;
+  /** Used when the post has no `author` (for example the user's own posts list) */
+  fallbackAuthor?: IUser | null;
+  onChange: (post: FeedPost) => void;
+  onEdit?: (post: FeedPost) => void;
+  onDelete?: (post: FeedPost) => void;
+  deleting?: boolean;
+  /** Extra element in the header, left of the owner actions (for example a rank) */
+  badge?: ReactNode;
+}
+
+/** The shared post card: author row, text, picture, like / comment / repost actions. */
+export const PostCard = ({ post, user, fallbackAuthor, onChange, onEdit, onDelete, deleting, badge }: PostCardProps) => {
+  const [liking, setLiking] = useState(false);
+  const [reposting, setReposting] = useState(false);
+  const [error, setError] = useState("");
+
+  const author = post.author ?? fallbackAuthor ?? null;
+  const authorName = author ? `${author.name} ${author.surname}`.trim() : "Unknown user";
+  const authorLink = author ? (user && author.id === user.id ? "/profile" : `/profile/${author.id}`) : null;
+  const own = isOwnPost(post, user);
+  const liked = isPostLiked(post, user);
+  const reposted = !!post.isReposted;
+  const time = timeAgo(post.createdAt);
+  const commentsLink = `/profile/comment/${post.id}`;
+
+  const handleLike = () => {
+    if (liking) return;
+    setLiking(true);
+    setError("");
+    Axios.post<IResponse<string>>(`/posts/react/${post.id}`)
+      .then((res) => {
+        const payload = res.data.payload;
+        const nowLiked = payload === "liked" ? true : payload === "unliked" ? false : !liked;
+        onChange(withLike(post, user, nowLiked));
+      })
+      .catch((err) => setError(apiError(err, "Could not update your like. Try again.")))
+      .finally(() => setLiking(false));
+  };
+
+  const handleRepost = () => {
+    if (reposting) return;
+    setReposting(true);
+    setError("");
+    Axios.post<IResponse<string>>(`/posts/repost/${post.id}`)
+      .then((res) => {
+        const payload = res.data.payload;
+        const nowReposted = payload === "reposted" ? true : payload === "unreposted" ? false : !reposted;
+        const count = post.repostsCount || 0;
+        onChange({
+          ...post,
+          isReposted: nowReposted,
+          repostsCount: nowReposted === reposted ? count : Math.max(0, count + (nowReposted ? 1 : -1)),
+        });
+      })
+      .catch((err) => setError(apiError(err, "Could not repost. Try again.")))
+      .finally(() => setReposting(false));
+  };
+
+  return (
+    <article className="card overflow-hidden">
+      <header className="flex items-center gap-3 px-4 pt-4 sm:px-5">
+        {authorLink ? (
+          <Link to={authorLink} className="shrink-0" aria-label={authorName}>
+            <Avatar src={author?.picture} name={authorName} size="md" />
+          </Link>
+        ) : (
+          <Avatar name={authorName} size="md" />
+        )}
+        <div className="min-w-0 flex-1">
+          {authorLink ? (
+            <Link to={authorLink} className="block truncate text-[15px] font-semibold text-ink hover:underline">
+              {authorName}
+            </Link>
+          ) : (
+            <span className="block truncate text-[15px] font-semibold text-ink">{authorName}</span>
+          )}
+          {time && <p className="text-[13px] text-muted">{time}</p>}
+        </div>
+        {badge}
+        {own && (onEdit || onDelete) && (
+          <div className="flex shrink-0 items-center">
+            {onEdit && (
+              <button type="button" className="icon-btn" aria-label="Edit post" title="Edit" onClick={() => onEdit(post)}>
+                <Pencil className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                className="icon-btn hover:bg-danger-soft hover:text-danger"
+                aria-label="Delete post"
+                title="Delete"
+                disabled={deleting}
+                onClick={() => onDelete(post)}
+              >
+                <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+      </header>
+
+      {post.title && <PostText text={post.title} className="px-4 pt-3 sm:px-5" />}
+
+      {post.picture && (
+        <Link to={commentsLink} className="mt-3 block border-y border-line bg-subtle">
+          <img
+            src={mediaUrl(post.picture)}
+            alt={post.title ? `Photo: ${post.title}` : `Photo posted by ${authorName}`}
+            loading="lazy"
+            className="max-h-[32rem] w-full object-cover"
+          />
+        </Link>
+      )}
+
+      {error && (
+        <p className="field-error px-4 sm:px-5" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="flex items-center gap-1 px-2 py-2 sm:px-3">
+        <button
+          type="button"
+          onClick={handleLike}
+          disabled={liking}
+          aria-pressed={liked}
+          aria-label={liked ? "Unlike" : "Like"}
+          className={`btn btn-ghost px-3 tabular-nums ${liked ? "text-like hover:text-like" : ""}`}
+        >
+          <Heart className={`h-[18px] w-[18px] ${liked ? "fill-like" : ""}`} aria-hidden="true" />
+          {likeCount(post)}
+        </button>
+        <Link to={commentsLink} className="btn btn-ghost px-3 tabular-nums" aria-label="Comments">
+          <MessageCircle className="h-[18px] w-[18px]" aria-hidden="true" />
+          {commentCount(post)}
+        </Link>
+        <button
+          type="button"
+          onClick={handleRepost}
+          disabled={reposting}
+          aria-pressed={reposted}
+          aria-label={reposted ? "Undo repost" : "Repost"}
+          className={`btn btn-ghost px-3 tabular-nums ${reposted ? "text-success hover:text-success" : ""}`}
+        >
+          <Repeat2 className="h-[18px] w-[18px]" aria-hidden="true" />
+          {post.repostsCount || 0}
+        </button>
+      </div>
+    </article>
+  );
+};
+
+/** Placeholder cards shown while a list of posts loads. */
+export const PostListSkeleton = ({ count = 3 }: { count?: number }) => (
+  <div className="space-y-4" role="status" aria-label="Loading posts">
+    {Array.from({ length: count }, (_, index) => (
+      <div key={index} className="card card-pad">
+        <div className="flex items-center gap-3">
+          <div className="skeleton h-10 w-10 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <div className="skeleton h-3.5 w-36" />
+            <div className="skeleton h-3 w-16" />
+          </div>
+        </div>
+        <div className="skeleton mt-4 h-3.5 w-full" />
+        <div className="skeleton mt-2 h-3.5 w-2/3" />
+        <div className="skeleton mt-4 h-48 w-full rounded-xl" />
+      </div>
+    ))}
+  </div>
+);
+
+interface EditPostModalProps {
+  post: FeedPost;
+  onClose: () => void;
+  onSaved: (post: FeedPost) => void;
+}
+
+export const EditPostModal = ({ post, onClose, onSaved }: EditPostModalProps) => {
+  const [text, setText] = useState(post.title || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !saving) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [saving, onClose]);
+
+  const title = text.trim();
+  // A post needs text or a picture
+  const invalid = !title && !post.picture;
+
+  const handleSave = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving || invalid) return;
+    setSaving(true);
+    setError("");
+    Axios.patch(`/posts/${post.id}`, { title })
+      .then(() => onSaved({ ...post, title, hashtags: title.match(HASHTAG) ?? [] }))
+      .catch((err) => {
+        setError(apiError(err, "Could not save the post. Try again."));
+        setSaving(false);
+      });
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={() => !saving && onClose()}>
+      <form
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-post-title"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={handleSave}
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id="edit-post-title" className="text-lg font-semibold text-ink">
+            Edit post
+          </h2>
+          <button type="button" className="icon-btn -mr-2" aria-label="Close" onClick={onClose} disabled={saving}>
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+        <label htmlFor="edit-post-text" className="label">
+          Text
+        </label>
+        <textarea
+          id="edit-post-text"
+          className={`input ${error ? "input-error" : ""}`}
+          rows={4}
+          value={text}
+          autoFocus
+          onChange={(event) => setText(event.target.value)}
+          placeholder="What do you want to say?"
+        />
+        {error ? (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        ) : (
+          <p className="field-hint">Use #hashtags to make the post easier to find.</p>
+        )}
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={saving || invalid}>
+            {saving ? "Saving…" : "Save changes"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+/** Inline error banner with an optional retry button. */
+export const ErrorBanner = ({ message, onRetry }: { message: string; onRetry?: () => void }) => (
+  <div className="alert alert-error mb-4 items-center" role="alert">
+    <CircleAlert className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+    <span className="min-w-0 flex-1">{message}</span>
+    {onRetry && (
+      <button type="button" className="btn btn-sm btn-secondary" onClick={onRetry}>
+        Try again
+      </button>
+    )}
+  </div>
+);
 
 export const Feed = () => {
   const { user } = useOutletContext<IContext>();
-  const navigate = useNavigate();
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [posts, setPosts] = useState<FeedPost[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editingPost, setEditingPost] = useState<Post | null>(null);
-  const [editText, setEditText] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [editingPost, setEditingPost] = useState<FeedPost | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const fetchFeed = () => {
+    setLoading(true);
+    setLoadError("");
+    Axios.get<IResponse<FeedPost[]>>("/feed")
+      .then((res) => setPosts(Array.isArray(res.data.payload) ? res.data.payload : []))
+      .catch((err) => setLoadError(apiError(err, "Could not load your feed.")))
+      .finally(() => setLoading(false));
+  };
 
   useEffect(() => {
     fetchFeed();
   }, []);
 
-  const fetchFeed = () => {
-    setLoading(true);
-    Axios.get<IResponse<Post[]>>("/feed")
-      .then((res) => {
-        setPosts(res.data.payload || []);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error("Error fetching feed:", err);
-        setLoading(false);
-      });
-  };
+  const replacePost = (next: FeedPost) =>
+    setPosts((current) => current.map((post) => (post.id === next.id ? next : post)));
 
-  const handleLike = (postId: number) => {
-    Axios.post(`/posts/react/${postId}`)
-      .then(() => {
-        fetchFeed();
-      })
-      .catch((err) => console.error("Error liking post:", err));
+  const handleDelete = (post: FeedPost) => {
+    if (!window.confirm("Delete this post? This cannot be undone.")) return;
+    setDeletingId(post.id);
+    setActionError("");
+    Axios.delete(`/posts/${post.id}`)
+      .then(() => setPosts((current) => current.filter((item) => item.id !== post.id)))
+      .catch((err) => setActionError(apiError(err, "Could not delete the post. Try again.")))
+      .finally(() => setDeletingId(null));
   };
-
-  const handleRepost = (postId: number) => {
-    Axios.post(`/posts/repost/${postId}`)
-      .then(() => {
-        fetchFeed();
-      })
-      .catch((err) => console.error("Error reposting:", err));
-  };
-
-  const handlePostClick = (postId: number) => {
-    navigate(`/profile/comment/${postId}`);
-  };
-
-  const handleEdit = (post: Post) => {
-    setEditingPost(post);
-    setEditText(post.title);
-  };
-
-  const handleSaveEdit = () => {
-    if (!editingPost) return;
-    
-    Axios.patch(`/posts/${editingPost.id}`, { title: editText })
-      .then(() => {
-        setEditingPost(null);
-        setEditText("");
-        fetchFeed();
-      })
-      .catch((err) => {
-        console.error("Error updating post:", err);
-        alert("Failed to update post");
-      });
-  };
-
-  const handleDelete = (postId: number) => {
-    if (!confirm("Are you sure you want to delete this post?")) return;
-    
-    Axios.delete(`/posts/${postId}`)
-      .then(() => {
-        fetchFeed();
-      })
-      .catch((err) => {
-        console.error("Error deleting post:", err);
-        alert("Failed to delete post");
-      });
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-16 h-16 border-4 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-gray-300 font-semibold">Loading feed...</p>
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="min-h-screen bg-gray-900 page-container relative overflow-hidden">
-      {/* Decorative Background */}
-      <div className="absolute -top-40 -left-40 w-80 h-80 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute -bottom-40 -right-40 w-80 h-80 bg-gradient-to-br from-pink-500/20 to-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
+    <div className="page">
+      <PageHeader
+        title="Feed"
+        subtitle="Latest posts from people you follow"
+        actions={
+          <Link to="/profile/posts" className="btn btn-primary">
+            <Pencil className="h-4 w-4" aria-hidden="true" />
+            New post
+          </Link>
+        }
+      />
 
-      {/* Header */}
-      <div className="content-container space-block z-10 relative">
-        <h1 className="text-3xl sm:text-4xl font-extrabold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent drop-shadow-lg text-center">
-          News Feed
-        </h1>
-        <p className="text-gray-400 text-center mt-4">Latest posts from people you follow</p>
-      </div>
+      {actionError && <ErrorBanner message={actionError} />}
 
-      {/* Posts */}
-      <div className="content-container space-y-8 z-10 relative">
-        {posts.length === 0 ? (
-          <div className="bg-gray-800/90 backdrop-blur-xl rounded-3xl p-12 text-center border border-gray-700/50 shadow-xl">
-            <User className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <h2 className="text-2xl font-bold text-gray-300 mb-2">No posts yet</h2>
-            <p className="text-gray-400">Start following people to see their posts in your feed!</p>
-          </div>
-        ) : (
-          posts.map((post) => (
-            <div
+      {loading ? (
+        <PostListSkeleton />
+      ) : loadError ? (
+        <ErrorBanner message={loadError} onRetry={fetchFeed} />
+      ) : posts.length === 0 ? (
+        <EmptyState
+          icon={Newspaper}
+          title="Your feed is empty"
+          description="Follow people to see their posts here, or share something yourself."
+          action={
+            <Link to="/profile/search" className="btn btn-secondary">
+              Find people
+            </Link>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {posts.map((post) => (
+            <PostCard
               key={post.id}
-              className="bg-gray-800/90 backdrop-blur-xl rounded-3xl shadow-xl shadow-gray-900/50 border border-gray-700/50 overflow-hidden hover:shadow-purple-500/30 transition-all duration-300"
-            >
-              {/* Post Header */}
-              <div className="p-6 flex items-center justify-between border-b border-gray-700/50">
-                <div className="flex items-center gap-3">
-                  <Image
-                    src={post.author?.picture}
-                    className="w-12 h-12 rounded-full object-cover border-2 border-purple-500/50"
-                    alt={post.author?.name || "User"}
-                  />
-                  <div>
-                    <h3 className="font-bold text-white">
-                      {post.author?.name} {post.author?.surname}
-                    </h3>
-                    <div className="flex items-center gap-2 text-xs text-gray-400">
-                      <Calendar className="w-3 h-3" />
-                      <span>{new Date(post.createdAt).toLocaleDateString()}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  {user && post.userId === user.id && (
-                    <>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleEdit(post);
-                        }}
-                        className="p-2 rounded-lg bg-blue-500/80 backdrop-blur-sm hover:bg-blue-600 transition-colors"
-                      >
-                        <Edit className="w-4 h-4 text-white" />
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDelete(post.id);
-                        }}
-                        className="p-2 rounded-lg bg-red-500/80 backdrop-blur-sm hover:bg-red-600 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4 text-white" />
-                      </button>
-                    </>
-                  )}
-                  <button className="p-2 rounded-lg hover:bg-gray-700/50 transition-colors">
-                    <MoreVertical className="w-5 h-5 text-gray-400" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Post Image */}
-              {post.picture && (
-                <div
-                  className="cursor-pointer relative group"
-                  onClick={() => handlePostClick(post.id)}
-                >
-                  <img
-                    src={import.meta.env.VITE_BASE + post.picture}
-                    alt={post.title}
-                    className="w-full h-auto object-cover"
-                  />
-                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-all duration-300"></div>
-                </div>
-              )}
-
-              {/* Post Content */}
-              <div className="p-6">
-                <p className="text-white mb-4 whitespace-pre-wrap">{post.title}</p>
-
-                {/* Hashtags */}
-                {post.hashtags && post.hashtags.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mb-4">
-                    {post.hashtags.map((tag, idx) => (
-                      <span
-                        key={idx}
-                        className="px-3 py-1 bg-gradient-to-r from-blue-500/80 to-purple-500/80 text-white rounded-full text-xs font-semibold cursor-pointer hover:scale-110 transition-transform"
-                        onClick={() => navigate(`/profile/hashtag/${tag.replace('#', '')}`)}
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {/* Actions */}
-                <div className="flex items-center gap-6 pt-6 border-t border-gray-700/50">
-                  <button
-                    onClick={() => handleLike(post.id)}
-                    className="flex items-center gap-2 text-gray-400 hover:text-red-500 transition-colors"
-                  >
-                    <Heart
-                      className={`w-6 h-6 ${
-                        post.isLiked ? "fill-red-500 text-red-500" : ""
-                      }`}
-                    />
-                    <span className="font-semibold">{post.likes?.length || 0}</span>
-                  </button>
-                  <button
-                    onClick={() => handlePostClick(post.id)}
-                    className="flex items-center gap-2 text-gray-400 hover:text-blue-400 transition-colors"
-                  >
-                    <MessageCircle className="w-6 h-6" />
-                    <span className="font-semibold">{post.comments?.length || 0}</span>
-                  </button>
-                  <button
-                    onClick={() => handleRepost(post.id)}
-                    className={`flex items-center gap-2 transition-colors ${
-                      post.isReposted
-                        ? "text-green-500 hover:text-green-400"
-                        : "text-gray-400 hover:text-green-400"
-                    }`}
-                  >
-                    <Repeat2
-                      className={`w-6 h-6 ${
-                        post.isReposted ? "fill-green-500" : ""
-                      }`}
-                    />
-                    <span className="font-semibold">{post.repostsCount || 0}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* Edit Modal */}
-      {editingPost && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-gray-800 rounded-3xl p-8 max-w-md w-full border border-gray-700/50 shadow-2xl">
-            <h2 className="text-2xl font-bold text-white mb-4 bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
-              Edit Post
-            </h2>
-            <textarea
-              value={editText}
-              onChange={(e) => setEditText(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl bg-gray-700/80 border border-gray-600/50 text-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-purple-500/50 transition-all duration-300 mb-4 resize-none"
-              rows={4}
-              placeholder="Edit your post..."
+              post={post}
+              user={user}
+              onChange={replacePost}
+              onEdit={setEditingPost}
+              onDelete={handleDelete}
+              deleting={deletingId === post.id}
             />
-            <div className="flex gap-3">
-              <button
-                onClick={handleSaveEdit}
-                className="flex-1 py-3 rounded-xl bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 text-white font-semibold shadow-lg shadow-purple-500/50 hover:shadow-purple-500/70 transition-all duration-300"
-              >
-                Save
-              </button>
-              <button
-                onClick={() => {
-                  setEditingPost(null);
-                  setEditText("");
-                }}
-                className="flex-1 py-3 rounded-xl bg-gray-700 text-gray-300 font-semibold hover:bg-gray-600 transition-all duration-300"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
+          ))}
         </div>
+      )}
+
+      {editingPost && (
+        <EditPostModal
+          post={editingPost}
+          onClose={() => setEditingPost(null)}
+          onSaved={(saved) => {
+            replacePost(saved);
+            setEditingPost(null);
+          }}
+        />
       )}
     </div>
   );
 };
-
