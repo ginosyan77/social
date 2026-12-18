@@ -11,14 +11,14 @@
     "db:migrate": "dotenv -e ../.env -- prisma migrate dev",
     "db:deploy": "dotenv -e ../.env -- prisma migrate deploy",
     "db:seed": "dotenv -e ../.env -- prisma db seed",
+    "db:seed:rich": "node prisma/seed-rich.js",
     "db:studio": "dotenv -e ../.env -- prisma studio",
     "db:import-sqlite": "node --env-file=../.env scripts/import-sqlite-to-postgres.js",
     "read-pdf": "node scripts/read-pdf.js",
     "seo-xlsx": "node scripts/export-seo-queries-xlsx.mjs"
   },
   "prisma": {
-    "seed": "node prisma/seed.js",
-    "db:seed:rich": "node prisma/seed-rich.js"
+    "seed": "node prisma/seed.js"
   },
   "keywords": [],
   "type": "module",

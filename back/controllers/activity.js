@@ -1,5 +1,5 @@
 import prisma from '../lib/prisma.js'
-import { publicUser, getBlockedIds } from '../lib/helpers.js'
+import { publicUser, getBlockedIds, visiblePostsWhere } from '../lib/helpers.js'
 
 const PER_TYPE = 50
 const newestFirst = [{ createdAt: 'desc' }, { id: 'desc' }]
@@ -19,12 +19,14 @@ class ActivityController {
         }
 
         const byActors = { userId: { in: actorIds } }
+        // Only posts the viewer may see: a private author's post stays hidden even when someone they follow reacted to it.
+        const onVisiblePosts = { ...byActors, post: await visiblePostsWhere(req.user) }
         const [likes, comments, follows, reposts] = await Promise.all([
             wants('likes')
-                ? prisma.like.findMany({ where: byActors, include: { liker: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
+                ? prisma.like.findMany({ where: onVisiblePosts, include: { liker: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
                 : [],
             wants('comments')
-                ? prisma.comment.findMany({ where: byActors, include: { author: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
+                ? prisma.comment.findMany({ where: onVisiblePosts, include: { author: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
                 : [],
             wants('follows')
                 ? prisma.follow.findMany({
@@ -35,12 +37,12 @@ class ActivityController {
                   })
                 : [],
             wants('reposts')
-                ? prisma.repost.findMany({ where: byActors, include: { reposter: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
+                ? prisma.repost.findMany({ where: onVisiblePosts, include: { reposter: { select: publicUser }, post: postPreview }, orderBy: newestFirst, take: PER_TYPE })
                 : [],
         ])
 
-        // Reactions to one's own posts are not interesting, and blocked authors stay hidden.
-        const onOthersPost = row => row.post && row.post.userId !== row.userId && !blockedIds.includes(row.post.userId)
+        // Reactions to one's own posts are not interesting.
+        const onOthersPost = row => row.post && row.post.userId !== row.userId
         const preview = post => ({ id: post.id, picture: post.picture, title: post.title })
 
         const activities = [

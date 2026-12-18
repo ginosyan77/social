@@ -8,9 +8,11 @@ import { API, client, image, stamp, removeTestAccounts, checker } from '../helpe
 
 const a = client()
 const b = client()
+const c = client()
 const anon = client()
 const loginA = `jest_a_${stamp}`
 const loginB = `jest_b_${stamp}`
+const loginC = `jest_c_${stamp}`
 let r
 let comment, comment2, conversation, groupOfA, inFeed, notifications, photoPost, request, story, textPost, timed, userA, userB
 
@@ -221,8 +223,16 @@ describe('API', () => {
         check('accept request', r.data?.message === 'accepted')
         r = await b.get(`/account/${userA.id}`)
         check('accepted follower sees the private account', r.payload?.connection?.following === true && r.payload.posts?.length === 2)
+
+        // C follows B but not the private A: B's reactions to A's post must not reveal it
+        await c.post('/signup', { json: { name: 'Third', surname: 'Viewer', login: loginC, password: 'secret12' } })
+        await c.post(`/account/follow/${userB.id}`)
+        const seesPhotoPost = async () => (await c.get('/activity?type=all')).payload?.some(x => x.post?.id === photoPost.id)
+        check('activity hides reactions to a private post', (await seesPhotoPost()) === false)
         r = await a.patch('/account/set')
         check('switch back to public', r.payload === 0)
+        check('activity shows reactions to a public post', (await seesPhotoPost()) === true)
+        await c.post(`/account/follow/${userB.id}`)
         done()
     })
 
