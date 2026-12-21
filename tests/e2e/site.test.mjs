@@ -44,13 +44,12 @@ const open = async route => {
     await page.goto(APP + route, { waitUntil: 'domcontentloaded' })
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-/** Fills a date input (YYYY-MM-DD) the way a person picking a date would, whatever the browser locale. */
-const setDate = (selector, value) =>
-    page.$eval(selector, (input, date) => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, date)
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-    }, value)
+/** Types a YYYY-MM-DD date into the date field, which takes it as dd/mm/yyyy. */
+const typeDate = async (selector, iso) => {
+    await page.$eval(selector, input => input.select())
+    await page.keyboard.press('Backspace')
+    await page.type(selector, iso.split('-').reverse().join(''))
+}
 /** Waits until the function (run in the page) returns something truthy. */
 const until = (fn, arg, timeout = 15000) => page.waitForFunction(fn, { timeout }, arg)
 const untilText = (text, timeout) => until(t => document.body.innerText.includes(t), text, timeout)
@@ -134,14 +133,14 @@ suite('The site in a browser', () => {
         fifteenYearsAgo.setFullYear(fifteenYearsAgo.getFullYear() - 15)
         await page.type('#name', me.name)
         await page.type('#surname', me.surname)
-        await setDate('#birthDate', fifteenYearsAgo.toISOString().slice(0, 10))
+        await typeDate('#birthDate', fifteenYearsAgo.toISOString().slice(0, 10))
         await page.type('#login', me.login)
         await page.type('#password', '123')
         await clickByText('Create account')
         await untilText('at least 18 years old')
         expect(page.url()).toContain('/signup')
 
-        await setDate('#birthDate', me.birthDate)
+        await typeDate('#birthDate', me.birthDate)
         await page.$eval('#password', input => (input.value = ''))
         await page.type('#password', me.password)
         await clickByText('Create account')

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { SubmitHandler, useForm } from "react-hook-form";
+import { Controller, SubmitHandler, useForm } from "react-hook-form";
 import axios from "axios";
 import { CircleAlert } from "lucide-react";
 import { AuthShell } from "../../components/brand";
+import { DateField } from "../../components/date-field";
 import { Axios } from "../../lib/api";
 
 interface SignupForm {
@@ -33,6 +34,7 @@ const ageFrom = (value: string) => {
 
 const checkBirthDate = (value: string) => {
   if (!value) return "Enter your date of birth";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return "Enter a real date as dd/mm/yyyy";
   const age = ageFrom(value);
   if (Number.isNaN(age) || value > todayValue() || age > 120) return "Enter a valid date of birth";
   return age >= MIN_AGE || `You must be at least ${MIN_AGE} years old to sign up`;
@@ -41,9 +43,10 @@ const checkBirthDate = (value: string) => {
 export const Signup = () => {
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
-  } = useForm<SignupForm>();
+  } = useForm<SignupForm>({ defaultValues: { birthDate: "" } });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
@@ -136,16 +139,23 @@ export const Signup = () => {
               <label htmlFor="birthDate" className="label">
                 Date of birth
               </label>
-              <input
-                id="birthDate"
-                type="date"
-                autoComplete="bday"
-                min="1900-01-01"
-                max={todayValue()}
-                aria-invalid={!!errors.birthDate}
-                aria-describedby="birthDate-note"
-                className={`input ${errors.birthDate ? "input-error" : ""}`}
-                {...register("birthDate", { validate: checkBirthDate })}
+              <Controller
+                name="birthDate"
+                control={control}
+                rules={{ validate: checkBirthDate }}
+                render={({ field }) => (
+                  <DateField
+                    id="birthDate"
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    min="1900-01-01"
+                    max={todayValue()}
+                    initialYear={new Date().getFullYear() - 25}
+                    invalid={!!errors.birthDate}
+                    describedBy="birthDate-note"
+                  />
+                )}
               />
               {errors.birthDate ? (
                 <p id="birthDate-note" className="field-error">
