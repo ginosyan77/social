@@ -398,9 +398,11 @@ async function main() {
     }
 
     // ── Write everything ────────────────────────────────────────
-    const follows = [...followPairs].map((pair, index) => {
+    // Spread over the last 20 days, oldest first, the newest about an hour ago (never in the future)
+    const followSpanHours = 24 * 20
+    const follows = [...followPairs].map((pair, index, all) => {
         const [userId, target] = pair.split(':').map(Number)
-        return { userId, follows: target, createdAt: ago(24 * 20 - index * 3) }
+        return { userId, follows: target, createdAt: ago(1 + (followSpanHours - 1) * (1 - index / all.length)) }
     })
     await prisma.follow.createMany({ data: follows })
     await prisma.like.createMany({ data: likes })
