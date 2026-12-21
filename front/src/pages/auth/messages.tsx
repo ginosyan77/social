@@ -64,7 +64,9 @@ interface IConversation {
 type DeleteScope = "me" | "everyone";
 
 /** Right-click / long-press menu on a message or on a conversation */
-type Menu = { x: number; y: number; openedAt: number } & ({ kind: "message"; message: IMessage } | { kind: "chat"; user: IUser });
+/** What a right click / long press asks to open (Omit<> on the union would drop `message` and `user`). */
+type MenuRequest = { x: number; y: number } & ({ kind: "message"; message: IMessage } | { kind: "chat"; user: IUser });
+type Menu = MenuRequest & { openedAt: number };
 
 /** Must match the emoji the API accepts */
 const REACTIONS = ["❤️", "😂", "😮", "😢", "👍", "🔥"];
@@ -430,7 +432,7 @@ export const Messages = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, [lightbox, replyTo, menu]);
 
-  const openMenu = (next: Omit<Menu, "openedAt">) => setMenu({ ...next, openedAt: Date.now() } as Menu);
+  const openMenu = (next: MenuRequest) => setMenu({ ...next, openedAt: Date.now() });
 
   const handlePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

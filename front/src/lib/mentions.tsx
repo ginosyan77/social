@@ -87,7 +87,7 @@ interface MentionInputProps {
   autoFocus?: boolean;
   /** Where the suggestions open: under the field (default) or above it (fields at the bottom of a dialog) */
   placement?: "bottom" | "top";
-  inputRef?: RefObject<HTMLInputElement | HTMLTextAreaElement>;
+  inputRef?: RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
   "aria-label"?: string;
 }
 
