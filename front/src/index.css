@@ -417,6 +417,19 @@
   .auth-rise {
     animation: auth-rise 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+  /* Login / signup collage: the three photos orbit clockwise and trade places (hover pauses) */
+  .collage-card {
+    animation: collage-orbit 13.5s infinite both;
+  }
+  .collage:hover .collage-card {
+    animation-play-state: paused;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* The photos simply stay in their slots (inline styles in brand.tsx) */
+    .collage-card {
+      animation: none !important;
+    }
+  }
   /* Calendar of the date field */
   .date-pop-in {
     animation: date-pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -473,6 +486,44 @@
 @keyframes auth-edge-draw {
   from { clip-path: inset(0 0 100% 0); }
   to { clip-path: inset(0 0 0 0); }
+}
+/*
+  Slots: back left (z 1) -> back right (z 2) -> front (z 3) -> back left. Each step holds 3s,
+  then moves for 1.5s along a curve that bulges outward, turning and growing or shrinking on the way:
+  ease-in to the middle of the curve, ease-out from it. The photo coming forward is raised at once,
+  the one leaving the front drops behind the others at once.
+*/
+@keyframes collage-orbit {
+  0%, 22.22% {
+    left: 0%; top: 10%; width: 46%; height: 75%; transform: rotate(-3deg) scale(1); z-index: 1;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.5);
+  }
+  27.78% {
+    left: 27%; top: -10%; width: 46%; height: 75%; transform: rotate(-8deg) scale(0.94);
+    animation-timing-function: cubic-bezier(0.25, 0.5, 0.5, 1);
+  }
+  33.33%, 55.56% {
+    left: 54%; top: 0%; width: 46%; height: 75%; transform: rotate(2deg) scale(1); z-index: 2;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.5);
+  }
+  55.6% { z-index: 3; }
+  61.11% {
+    left: 45.5%; top: 34%; width: 53%; height: 63.5%; transform: rotate(7deg) scale(1.04);
+    animation-timing-function: cubic-bezier(0.25, 0.5, 0.5, 1);
+  }
+  66.67%, 88.89% {
+    left: 18%; top: 48%; width: 60%; height: 52%; transform: rotate(1deg) scale(1); z-index: 3;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.5);
+  }
+  88.93% { z-index: 0; }
+  94.44% {
+    left: -2.5%; top: 40%; width: 53%; height: 63.5%; transform: rotate(-9deg) scale(0.9);
+    animation-timing-function: cubic-bezier(0.25, 0.5, 0.5, 1);
+  }
+  99.9% { z-index: 0; }
+  100% {
+    left: 0%; top: 10%; width: 46%; height: 75%; transform: rotate(-3deg) scale(1); z-index: 1;
+  }
 }
 @keyframes date-pop-in {
   from { opacity: 0; transform: translateY(-4px) scale(0.98); }

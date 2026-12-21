@@ -18,11 +18,24 @@ export const BrandMark = ({ size = "md" }: { size?: "md" | "lg" }) => (
   </span>
 );
 
+/** Square photos, so each one fits both the tall back slots and the wide front slot. */
 const COLLAGE = [
-  { src: "https://picsum.photos/seed/sn-post-3/520/680", className: "left-0 top-10 w-[46%] -rotate-3" },
-  { src: "https://picsum.photos/seed/sn-post-9/520/680", className: "right-0 top-0 w-[46%] rotate-2" },
-  { src: "https://picsum.photos/seed/sn-post-14/640/440", className: "left-[18%] bottom-0 w-[60%] rotate-1" },
+  "https://picsum.photos/seed/sn-post-3/720/720",
+  "https://picsum.photos/seed/sn-post-9/720/720",
+  "https://picsum.photos/seed/sn-post-14/720/720",
 ];
+
+/**
+ * Where each photo starts: back left, back right, front. The `collage-orbit` animation in index.css
+ * moves every photo clockwise through these same slots; without motion they simply stay here.
+ */
+const COLLAGE_SLOTS = [
+  { left: "0%", top: "10%", width: "46%", height: "75%", transform: "rotate(-3deg)", zIndex: 1 },
+  { left: "54%", top: "0%", width: "46%", height: "75%", transform: "rotate(2deg)", zIndex: 2 },
+  { left: "18%", top: "48%", width: "60%", height: "52%", transform: "rotate(1deg)", zIndex: 3 },
+];
+/** One third of the 13.5s orbit: the delay that starts each photo at its own slot. */
+const COLLAGE_STEP_SECONDS = 4.5;
 
 /**
  * Zigzag right edge of the auth panel, top to bottom: [distance from the panel's right edge in px, height in %].
@@ -101,17 +114,18 @@ export const AuthShell = ({ title, subtitle, children, footer }: AuthShellProps)
         </div>
 
         <div
-          className="auth-rise relative mx-auto my-10 aspect-[5/4] w-full max-w-lg"
+          className="auth-rise collage relative mx-auto my-10 aspect-[5/4] w-full max-w-lg"
           style={{ animationDelay: "120ms" }}
           aria-hidden="true"
         >
-          {COLLAGE.map((item) => (
-            <img
-              key={item.src}
-              src={item.src}
-              alt=""
-              className={`absolute rounded-2xl border border-ink/10 object-cover shadow-pop ${item.className}`}
-            />
+          {COLLAGE.map((src, index) => (
+            <div
+              key={src}
+              className="collage-card absolute overflow-hidden rounded-2xl border border-ink/10 shadow-pop"
+              style={{ ...COLLAGE_SLOTS[index], animationDelay: `${-index * COLLAGE_STEP_SECONDS}s` }}
+            >
+              <img src={src} alt="" className="h-full w-full object-cover" />
+            </div>
           ))}
         </div>
 
