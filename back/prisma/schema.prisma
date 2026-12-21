@@ -24,6 +24,8 @@ model User {
   picture   String?
   /// 1: people you chat with see when you have read their messages (and you see theirs)
   readReceipts Int    @default(1)
+  /// Date of birth, asked at sign up: people under 18 cannot register. Empty for older accounts.
+  birthDate DateTime? @db.Date
 
   sessions              Session[]
   posts                 Post[]

@@ -13,6 +13,14 @@ const anon = client()
 const loginA = `jest_a_${stamp}`
 const loginB = `jest_b_${stamp}`
 const loginC = `jest_c_${stamp}`
+const ADULT = '1999-05-14'
+/** YYYY-MM-DD for someone who turns `years` old today, plus `days` (positive: the birthday is still to come). */
+const bornYearsAgo = (years, days = 0) => {
+    const date = new Date()
+    date.setUTCFullYear(date.getUTCFullYear() - years)
+    date.setUTCDate(date.getUTCDate() + days)
+    return date.toISOString().slice(0, 10)
+}
 let r
 let comment, comment2, conversation, groupOfA, inFeed, notifications, photoPost, request, story, textPost, timed, userA, userB
 
@@ -23,19 +31,30 @@ describe('API', () => {
         const { check, done } = checker()
         r = await anon.get('/verify')
         check('verify without login is rejected', r.status === 403)
-        r = await anon.post('/signup', { json: { name: 'A', surname: '', login: loginA, password: 'secret12' } })
+        r = await anon.post('/signup', { json: { name: 'A', surname: '', login: loginA, password: 'secret12', birthDate: ADULT } })
         check('signup validates empty fields', r.status === 400 && r.data?.message)
-        r = await anon.post('/signup', { json: { name: 'A', surname: 'B', login: loginA, password: '123' } })
+        r = await anon.post('/signup', { json: { name: 'A', surname: 'B', login: loginA, password: '123', birthDate: ADULT } })
         check('signup validates short password', r.status === 400)
-        r = await a.post('/signup', { json: { name: 'Smoke', surname: "O'Brien", login: loginA, password: 'secret12' } })
-        check('signup A', r.status === 200 && r.data?.status === 'ok', JSON.stringify(r.data))
+        r = await anon.post('/signup', { json: { name: 'A', surname: 'B', login: loginA, password: 'secret12' } })
+        check('signup requires a date of birth', r.status === 400)
+        r = await anon.post('/signup', { json: { name: 'A', surname: 'B', login: loginA, password: 'secret12', birthDate: '2001-02-30' } })
+        check('signup refuses a date that does not exist', r.status === 400 && /valid date/.test(r.data?.message))
+        r = await anon.post('/signup', { json: { name: 'A', surname: 'B', login: loginA, password: 'secret12', birthDate: bornYearsAgo(-1) } })
+        check('signup refuses a date in the future', r.status === 400 && /valid date/.test(r.data?.message))
+        r = await anon.post('/signup', { json: { name: 'A', surname: 'B', login: loginA, password: 'secret12', birthDate: bornYearsAgo(15) } })
+        check('signup refuses someone under 18', r.status === 400 && /at least 18/.test(r.data?.message))
+        r = await anon.post('/signup', { json: { name: 'A', surname: 'B', login: loginA, password: 'secret12', birthDate: bornYearsAgo(18, 1) } })
+        check('signup refuses someone who turns 18 tomorrow', r.status === 400 && /at least 18/.test(r.data?.message))
+        r = await a.post('/signup', { json: { name: 'Smoke', surname: "O'Brien", login: loginA, password: 'secret12', birthDate: bornYearsAgo(18) } })
+        check('signup accepts someone who turns 18 today', r.status === 200 && r.data?.status === 'ok', JSON.stringify(r.data))
         r = await a.get('/verify')
         userA = r.payload
         check('signup logs the user in', r.status === 200 && userA?.name === 'Smoke' && Array.isArray(userA.followers) && Array.isArray(userA.following))
         check('verify never exposes the password', userA && !('password' in userA))
-        r = await anon.post('/signup', { json: { name: 'X', surname: 'Y', login: loginA, password: 'secret12' } })
+        check('the date of birth is not sent back', userA && !('birthDate' in userA))
+        r = await anon.post('/signup', { json: { name: 'X', surname: 'Y', login: loginA, password: 'secret12', birthDate: ADULT } })
         check('signup rejects a taken login', r.status === 400)
-        r = await b.post('/signup', { json: { name: 'Second', surname: 'Tester', login: loginB, password: 'secret12' } })
+        r = await b.post('/signup', { json: { name: 'Second', surname: 'Tester', login: loginB, password: 'secret12', birthDate: ADULT } })
         check('signup B', r.data?.status === 'ok')
         userB = (await b.get('/verify')).payload
 
@@ -225,7 +244,7 @@ describe('API', () => {
         check('accepted follower sees the private account', r.payload?.connection?.following === true && r.payload.posts?.length === 2)
 
         // C follows B but not the private A: B's reactions to A's post must not reveal it
-        await c.post('/signup', { json: { name: 'Third', surname: 'Viewer', login: loginC, password: 'secret12' } })
+        await c.post('/signup', { json: { name: 'Third', surname: 'Viewer', login: loginC, password: 'secret12', birthDate: ADULT } })
         await c.post(`/account/follow/${userB.id}`)
         const seesPhotoPost = async () => (await c.get('/activity?type=all')).payload?.some(x => x.post?.id === photoPost.id)
         check('activity hides reactions to a private post', (await seesPhotoPost()) === false)

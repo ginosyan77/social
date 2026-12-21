@@ -9,9 +9,34 @@ import { Axios } from "../../lib/api";
 interface SignupForm {
   name: string;
   surname: string;
+  birthDate: string;
   login: string;
   password: string;
 }
+
+/** People younger than this cannot create an account (the server checks it too). */
+const MIN_AGE = 18;
+
+/** Today as YYYY-MM-DD in the visitor's own time zone, the format of a date input. */
+const todayValue = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+/** Full years since a YYYY-MM-DD birth date. */
+const ageFrom = (value: string) => {
+  const [year, month, day] = value.split("-").map(Number);
+  const now = new Date();
+  const hadBirthdayThisYear = now.getMonth() + 1 > month || (now.getMonth() + 1 === month && now.getDate() >= day);
+  return now.getFullYear() - year - (hadBirthdayThisYear ? 0 : 1);
+};
+
+const checkBirthDate = (value: string) => {
+  if (!value) return "Enter your date of birth";
+  const age = ageFrom(value);
+  if (Number.isNaN(age) || value > todayValue() || age > 120) return "Enter a valid date of birth";
+  return age >= MIN_AGE || `You must be at least ${MIN_AGE} years old to sign up`;
+};
 
 export const Signup = () => {
   const {
@@ -30,6 +55,7 @@ export const Signup = () => {
     Axios.post("/signup", {
       name: data.name.trim(),
       surname: data.surname.trim(),
+      birthDate: data.birthDate,
       login: data.login.trim(),
       password: data.password,
     })
@@ -104,6 +130,32 @@ export const Signup = () => {
                 />
                 {errors.surname && <p className="field-error">{errors.surname.message}</p>}
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="birthDate" className="label">
+                Date of birth
+              </label>
+              <input
+                id="birthDate"
+                type="date"
+                autoComplete="bday"
+                min="1900-01-01"
+                max={todayValue()}
+                aria-invalid={!!errors.birthDate}
+                aria-describedby="birthDate-note"
+                className={`input ${errors.birthDate ? "input-error" : ""}`}
+                {...register("birthDate", { validate: checkBirthDate })}
+              />
+              {errors.birthDate ? (
+                <p id="birthDate-note" className="field-error">
+                  {errors.birthDate.message}
+                </p>
+              ) : (
+                <p id="birthDate-note" className="field-hint">
+                  You must be {MIN_AGE} or older to join.
+                </p>
+              )}
             </div>
 
             <div>

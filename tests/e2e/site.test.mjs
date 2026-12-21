@@ -26,8 +26,8 @@ const CHROME = [
     '/usr/bin/chromium',
 ].find(candidate => candidate && fs.existsSync(candidate))
 
-const me = { name: 'Jest', surname: 'Visitor', login: `jest_ui_${stamp}`, password: 'secret12' }
-const friend = { name: 'Friendly', surname: `Tester${stamp}`, login: `jest_friend_${stamp}`, password: 'secret12' }
+const me = { name: 'Jest', surname: 'Visitor', login: `jest_ui_${stamp}`, password: 'secret12', birthDate: '1998-03-21' }
+const friend = { name: 'Friendly', surname: `Tester${stamp}`, login: `jest_friend_${stamp}`, password: 'secret12', birthDate: '1997-11-02' }
 const friendName = `${friend.name} ${friend.surname}`
 const friendApi = client()
 const photoFile = path.join(os.tmpdir(), `jest-photo-${stamp}.png`)
@@ -44,6 +44,13 @@ const open = async route => {
     await page.goto(APP + route, { waitUntil: 'domcontentloaded' })
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+/** Fills a date input (YYYY-MM-DD) the way a person picking a date would, whatever the browser locale. */
+const setDate = (selector, value) =>
+    page.$eval(selector, (input, date) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, date)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+    }, value)
 /** Waits until the function (run in the page) returns something truthy. */
 const until = (fn, arg, timeout = 15000) => page.waitForFunction(fn, { timeout }, arg)
 const untilText = (text, timeout) => until(t => document.body.innerText.includes(t), text, timeout)
@@ -122,15 +129,19 @@ suite('The site in a browser', () => {
         await untilText('Join the circle')
         expect(page.url()).toContain('/signup')
 
-        // Too short a password is stopped by the form
+        // Someone under 18 and too short a password are both stopped by the form
+        const fifteenYearsAgo = new Date()
+        fifteenYearsAgo.setFullYear(fifteenYearsAgo.getFullYear() - 15)
         await page.type('#name', me.name)
         await page.type('#surname', me.surname)
+        await setDate('#birthDate', fifteenYearsAgo.toISOString().slice(0, 10))
         await page.type('#login', me.login)
         await page.type('#password', '123')
         await clickByText('Create account')
-        await sleep(500)
+        await untilText('at least 18 years old')
         expect(page.url()).toContain('/signup')
 
+        await setDate('#birthDate', me.birthDate)
         await page.$eval('#password', input => (input.value = ''))
         await page.type('#password', me.password)
         await clickByText('Create account')

@@ -7,6 +7,27 @@ import { publicUser, toId, extractHashtags, postInclude, shapePost, visiblePosts
 const text = value => (typeof value === 'string' ? value.trim() : '')
 const contains = value => ({ contains: value, mode: 'insensitive' })
 
+/** People younger than this cannot create an account. */
+const MIN_SIGNUP_AGE = 18
+
+/** A real calendar date sent as YYYY-MM-DD (midnight UTC), or null. */
+const parseBirthDate = value => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text(value))
+    if (!match) return null
+    const [year, month, day] = match.slice(1).map(Number)
+    const date = new Date(Date.UTC(year, month - 1, day))
+    // Date rolls 2001-02-30 over to March: refuse such dates instead
+    return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date : null
+}
+
+/** Full years between the birth date and today. */
+const ageOn = (birthDate, today = new Date()) => {
+    const hadBirthdayThisYear =
+        today.getUTCMonth() > birthDate.getUTCMonth() ||
+        (today.getUTCMonth() === birthDate.getUTCMonth() && today.getUTCDate() >= birthDate.getUTCDate())
+    return today.getUTCFullYear() - birthDate.getUTCFullYear() - (hadBirthdayThisYear ? 0 : 1)
+}
+
 /** Users matching the search text, with the viewer's relation to each of them. */
 const findMatchingUsers = async (searchText, viewer) => {
     const query = text(searchText)
@@ -142,10 +163,16 @@ class UserController {
         const surname = text(req.body?.surname)
         const login = text(req.body?.login)
         const password = typeof req.body?.password === 'string' ? req.body.password : ''
+        const birthDate = parseBirthDate(req.body?.birthDate)
+        const age = birthDate ? ageOn(birthDate) : null
 
         let error = ''
-        if (!name || !surname || !login || !password.trim()) {
+        if (!name || !surname || !login || !password.trim() || !text(req.body?.birthDate)) {
             error = 'Please fill all the fields'
+        } else if (age === null || birthDate > new Date() || age > 120) {
+            error = 'Please enter a valid date of birth'
+        } else if (age < MIN_SIGNUP_AGE) {
+            error = `You must be at least ${MIN_SIGNUP_AGE} years old to sign up`
         } else if (password.length < 6) {
             error = 'Please choose longer password'
         } else if (await prisma.user.findFirst({ where: { login } })) {
@@ -156,7 +183,7 @@ class UserController {
         }
 
         const user = await prisma.user.create({
-            data: { name, surname, login, password: await bcrypt.hash(password, 10) },
+            data: { name, surname, login, birthDate, password: await bcrypt.hash(password, 10) },
         })
         startSession(res, user)
         return res.send({ status: 'ok' })

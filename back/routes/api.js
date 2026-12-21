@@ -65,10 +65,15 @@ const upload = multer({
  *                 type: string
  *               password:
  *                 type: string
+ *               birthDate:
+ *                 type: string
+ *                 format: date
+ *                 example: "2001-05-14"
+ *                 description: YYYY-MM-DD. People under 18 are refused with status 400.
  *     responses:
  *       200:
  *         description: <code>{status:string,message?:string}</code>
- *       
+ *
  */
 router.post('/signup', h(userController.signupHandler))
 /**
