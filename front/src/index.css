@@ -65,6 +65,11 @@
   --gold-gradient: linear-gradient(135deg, #f1dfb6 0%, #d9bb83 45%, #b8935a 100%);
   --ring-gradient: conic-gradient(from 210deg, #f1dfb6, #b8935a, #f1dfb6, #d9bb83, #f1dfb6);
   --card-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 120px);
+  /* Gold line along the zigzag edge of the login / signup panel, top to bottom */
+  --edge-gold-1: #f1dfb6;
+  --edge-gold-2: #d9bb83;
+  --edge-gold-3: #b8935a;
+  --auth-panel-shadow: drop-shadow(18px 0 30px rgb(0 0 0 / 0.6));
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -114,6 +119,10 @@
   --gold-gradient: linear-gradient(135deg, #b28d4a 0%, #8a672c 55%, #6f5122 100%);
   --ring-gradient: conic-gradient(from 210deg, #d6bb7f, #8a672c, #d6bb7f, #a37e3b, #d6bb7f);
   --card-sheen: none;
+  --edge-gold-1: #c9a560;
+  --edge-gold-2: #8a672c;
+  --edge-gold-3: #6f5122;
+  --auth-panel-shadow: drop-shadow(18px 0 30px rgb(60 45 20 / 0.16));
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -391,6 +400,24 @@
     background-image: linear-gradient(90deg, transparent, rgb(var(--glow) / 0.55), transparent);
   }
 
+  /* Login / signup: warm champagne panel with a zigzag edge that casts a soft shadow */
+  .auth-panel {
+    background:
+      radial-gradient(620px 420px at 78% 12%, rgb(var(--glow) / 0.16), transparent 65%),
+      radial-gradient(520px 380px at 8% 92%, rgb(var(--glow) / 0.1), transparent 65%),
+      linear-gradient(165deg, var(--color-surface) 0%, var(--color-brand-50) 50%, var(--color-brand-100) 100%);
+  }
+  .auth-panel-lift {
+    filter: var(--auth-panel-shadow);
+  }
+  /* The gold line draws itself from top to bottom */
+  .auth-edge-draw {
+    animation: auth-edge-draw 1100ms cubic-bezier(0.65, 0, 0.35, 1) 150ms both;
+  }
+  .auth-rise {
+    animation: auth-rise 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   /* Story ring: gold while there is something new */
   .story-ring {
     background-image: var(--ring-gradient);
@@ -439,6 +466,14 @@
   }
 }
 
+@keyframes auth-edge-draw {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes auth-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 @keyframes story-progress {
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }

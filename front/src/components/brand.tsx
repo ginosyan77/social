@@ -32,27 +32,44 @@ const ZIGZAG: [number, number][] = [
   [36, 0], [0, 12], [56, 19], [10, 32], [68, 39], [22, 52], [78, 59.5], [34, 72.5], [88, 80], [44, 93], [98, 100],
 ];
 const ZIGZAG_WIDTH = 110;
+/** Room right of the panel for the outer hairline, so the line never spills out of its svg box. */
+const EDGE_BLEED = 32;
+/** Distance between the gold band and the thin line that runs beside it (px). */
+const HAIRLINE_GAP = 15;
 const zigzagClip = `polygon(0 0, ${ZIGZAG.map(([x, y]) => `calc(100% - ${x}px) ${y}%`).join(", ")}, 0 100%)`;
-const zigzagPoints = ZIGZAG.map(([x, y]) => `${ZIGZAG_WIDTH - x},${y}`).join(" ");
+const zigzagPoints = (shift = 0) => ZIGZAG.map(([x, y]) => `${ZIGZAG_WIDTH - x + shift},${y}`).join(" ");
 
-/** Gold line drawn along the zigzag cut; the stroke keeps its width however tall the page is. */
+/**
+ * Gold band along the zigzag cut plus a thin line beside it, drawn in from top to bottom.
+ * The strokes keep their width however tall the page is.
+ */
 const ZigzagEdge = () => (
   <svg
-    className="pointer-events-none absolute inset-y-0 right-0 h-full overflow-visible"
-    width={ZIGZAG_WIDTH}
-    viewBox={`0 0 ${ZIGZAG_WIDTH} 100`}
+    className="auth-edge-draw pointer-events-none absolute inset-y-0 h-full"
+    style={{ right: -EDGE_BLEED }}
+    width={ZIGZAG_WIDTH + EDGE_BLEED}
+    viewBox={`0 0 ${ZIGZAG_WIDTH + EDGE_BLEED} 100`}
     preserveAspectRatio="none"
     aria-hidden="true"
   >
     <defs>
       <linearGradient id="auth-zigzag" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" style={{ stopColor: "var(--color-brand-400)" }} />
-        <stop offset="0.5" style={{ stopColor: "var(--color-brand-500)" }} />
-        <stop offset="1" style={{ stopColor: "var(--color-brand-600)" }} />
+        <stop offset="0" style={{ stopColor: "var(--edge-gold-1)" }} />
+        <stop offset="0.45" style={{ stopColor: "var(--edge-gold-2)" }} />
+        <stop offset="1" style={{ stopColor: "var(--edge-gold-3)" }} />
       </linearGradient>
     </defs>
     <polyline
-      points={zigzagPoints}
+      points={zigzagPoints(HAIRLINE_GAP)}
+      fill="none"
+      stroke="url(#auth-zigzag)"
+      strokeOpacity={0.55}
+      strokeWidth={1.25}
+      strokeLinejoin="miter"
+      vectorEffect="non-scaling-stroke"
+    />
+    <polyline
+      points={zigzagPoints()}
       fill="none"
       stroke="url(#auth-zigzag)"
       strokeWidth={8}
@@ -74,25 +91,20 @@ interface AuthShellProps {
 /** Split layout for the login and signup pages: editorial panel on the left, form on the right. */
 export const AuthShell = ({ title, subtitle, children, footer }: AuthShellProps) => (
   <div className="grid min-h-dvh lg:grid-cols-[1.05fr_1fr]">
-    <div className="relative hidden lg:flex">
+    <div className="auth-panel-lift relative z-10 hidden lg:flex">
       <aside
-        className="relative flex w-full flex-col justify-between overflow-hidden bg-surface p-12 pr-32 xl:p-16 xl:pr-36"
+        className="auth-panel relative flex w-full flex-col justify-between overflow-hidden p-12 pr-32 xl:p-16 xl:pr-36"
         style={{ clipPath: zigzagClip }}
       >
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(620px 420px at 78% 12%, rgb(var(--glow) / 0.16), transparent 65%), radial-gradient(520px 380px at 8% 92%, rgb(var(--glow) / 0.1), transparent 65%)",
-          }}
-          aria-hidden="true"
-        />
-
-        <div className="relative">
+        <div className="auth-rise relative">
           <BrandMark size="lg" />
         </div>
 
-        <div className="relative mx-auto my-10 aspect-[5/4] w-full max-w-lg" aria-hidden="true">
+        <div
+          className="auth-rise relative mx-auto my-10 aspect-[5/4] w-full max-w-lg"
+          style={{ animationDelay: "120ms" }}
+          aria-hidden="true"
+        >
           {COLLAGE.map((item) => (
             <img
               key={item.src}
@@ -103,7 +115,7 @@ export const AuthShell = ({ title, subtitle, children, footer }: AuthShellProps)
           ))}
         </div>
 
-        <div className="relative max-w-md">
+        <div className="auth-rise relative max-w-md" style={{ animationDelay: "240ms" }}>
           <p className="eyebrow">A private circle</p>
           <p className="mt-4 font-display text-5xl leading-[1.05] text-ink xl:text-6xl">
             Share the moments <span className="text-brand-600 italic">worth keeping.</span>
@@ -120,7 +132,7 @@ export const AuthShell = ({ title, subtitle, children, footer }: AuthShellProps)
       <div className="absolute top-5 right-5">
         <ThemeToggle compact />
       </div>
-      <div className="w-full max-w-sm">
+      <div className="auth-rise w-full max-w-sm" style={{ animationDelay: "180ms" }}>
         <div className="mb-10 lg:hidden">
           <BrandMark />
         </div>
